@@ -736,7 +736,7 @@ class GoogleBackend implements ExpenseBackend {
 
   /// Bump when the spreadsheet design changes; older sheets are upgraded
   /// automatically the next time an editor opens them.
-  static const int layoutVersion = 14;
+  static const int layoutVersion = 16;
 
   static sheets.Color _rgb(int hex) => sheets.Color(
         red: ((hex >> 16) & 0xFF) / 255,
@@ -1240,7 +1240,8 @@ class GoogleBackend implements ExpenseBackend {
   Future<sheets.Sheet?> _tabDetails(String id, String title) async {
     final ss = await _sheets.spreadsheets.get(
       id,
-      $fields: 'sheets(properties(sheetId,title,index),charts(chartId),slicers(slicerId),'
+      $fields: 'sheets(properties(sheetId,title,index,gridProperties(columnCount)),'
+          'charts(chartId),slicers(slicerId),'
           'bandedRanges(bandedRangeId),basicFilter(range))',
     );
     return (ss.sheets ?? <sheets.Sheet>[]).where((s) => s.properties?.title == title).firstOrNull;
@@ -1396,7 +1397,11 @@ class GoogleBackend implements ExpenseBackend {
     final detailChartRow = detailEnd + 2;
 
     final rows = detailEnd;
-    final grid = List.generate(rows, (_) => List<Object>.filled(lastCol + 1, ''));
+    // A hidden helper column holds chart labels that include the share,
+    // e.g. "Groceries (2.6%)", so hovering a bar shows the percentage too.
+    final labelCol = lastCol + 1;
+    final groupLabelCol = lastCol + 2; // "Essential Living: Groceries, Housing"
+    final grid = List.generate(rows, (_) => List<Object>.filled(lastCol + 3, ''));
     void put(int row, int col, Object v) => grid[row - 1][col] = v;
 
     // ---- Title and cards.
@@ -1487,6 +1492,7 @@ class GoogleBackend implements ExpenseBackend {
       put(row, 0, categories[r]);
       put(row, 1, '=${monthSum(c, '\$A$row')}');
       put(row, 2, '=IF(\$B\$$detailCatTotal=0,0,B$row/\$B\$$detailCatTotal)');
+      put(row, labelCol, '=A$row&" ("&TEXT(C$row,"0.0%")&")"');
     }
     put(detailCatTotal, 0, 'Total');
     put(detailCatTotal, 1, '=SUM(B$detailFirst:B$detailCatLast)');
@@ -1507,6 +1513,23 @@ class GoogleBackend implements ExpenseBackend {
       ('Essential Living', '=${sumOf(_essentialCategories)}'),
       ('Lifestyle & Other', '=\$B\$$detailCatTotal-SUM(J$detailFirst:J${detailFirst + 2})'),
     ];
+    // Chart labels for the groups: the group name plus the categories in it
+    // that have spending this month, so hovering a slice shows what it holds.
+    final catNames = '\$A\$$detailFirst:\$A\$$detailCatLast';
+    final catAmounts = '\$B\$$detailFirst:\$B\$$detailCatLast';
+    String names(List<String> l) => '{${l.map((x) => '"$x"').join(',')}}';
+    final grouped = [..._debtCategories, ..._savingCategories, ..._essentialCategories];
+    final memberTests = [
+      'ISNUMBER(MATCH($catNames,${names(_debtCategories)},0))',
+      'ISNUMBER(MATCH($catNames,${names(_savingCategories)},0))',
+      'ISNUMBER(MATCH($catNames,${names(_essentialCategories)},0))',
+      'ISNA(MATCH($catNames,${names(grouped)},0))', // everything else
+    ];
+    for (var r = 0; r < groups.length; r++) {
+      final row = detailFirst + r;
+      put(row, groupLabelCol,
+          '=I$row&IFERROR(": "&TEXTJOIN(", ",TRUE,FILTER($catNames,$catAmounts>0,${memberTests[r]})),"")');
+    }
     for (var r = 0; r < groups.length; r++) {
       final row = detailFirst + r;
       put(row, 8, groups[r].$1);
@@ -1558,6 +1581,23 @@ class GoogleBackend implements ExpenseBackend {
         '=IFERROR(QUERY({${ind(Expense.letterPaidBy)},${ind(a)}},"select Col1, sum(Col2) '
         'where Col1 is not null and Col1 <> \'\' group by Col1 order by sum(Col2) desc '
         'label sum(Col2) \'\'",0),"")');
+
+    // ---- Make room: one column per tracked month, plus the detail tables.
+    final columns = dash.properties!.gridProperties?.columnCount ?? 26;
+    if (columns < lastCol + 3) {
+      await _sheets.spreadsheets.batchUpdate(
+        sheets.BatchUpdateSpreadsheetRequest(requests: [
+          sheets.Request(
+            appendDimension: sheets.AppendDimensionRequest(
+              sheetId: tab,
+              dimension: 'COLUMNS',
+              length: lastCol + 3 - columns,
+            ),
+          ),
+        ]),
+        id,
+      );
+    }
 
     // ---- Write values.
     await _sheets.spreadsheets.values.clear(
@@ -1714,6 +1754,8 @@ class GoogleBackend implements ExpenseBackend {
           'numberFormat'),
       // Column widths.
       _width(tab, 0, 200),
+      _width(tab, labelCol, 160, hidden: true),
+      _width(tab, groupLabelCol, 160, hidden: true),
       for (var col = 1; col <= lastCol; col++)
         _width(tab, col, col == 21 ? 230 : (col == 22 ? 190 : (col == totalCol ? 130 : 120))),
     ];
@@ -1800,11 +1842,16 @@ class GoogleBackend implements ExpenseBackend {
           position: at(detailChartRow, 0, 560, 380),
           spec: sheets.ChartSpec(
             title: 'Selected month – spend by category',
+            // The labels live in a hidden column; charts skip those by default.
+            hiddenDimensionStrategy: 'SHOW_ALL',
             basicChart: sheets.BasicChartSpec(
               chartType: 'BAR',
               legendPosition: 'NO_LEGEND',
               headerCount: 0,
-              domains: [sheets.BasicChartDomain(domain: src(detailFirst - 1, detailCatLast, 0, 1))],
+              domains: [
+                sheets.BasicChartDomain(
+                    domain: src(detailFirst - 1, detailCatLast, labelCol, labelCol + 1)),
+              ],
               series: [
                 sheets.BasicChartSeries(
                   series: src(detailFirst - 1, detailCatLast, 1, 2),
@@ -1819,13 +1866,16 @@ class GoogleBackend implements ExpenseBackend {
       (
         'Selected month by spending group',
         sheets.EmbeddedChart(
-          position: at(detailChartRow, 580, 520, 380),
+          position: at(detailChartRow, 580, 620, 420),
           spec: sheets.ChartSpec(
             title: 'Selected month – spending groups',
+            // The labels live in a hidden column; charts skip those by default.
+            hiddenDimensionStrategy: 'SHOW_ALL',
             pieChart: sheets.PieChartSpec(
-              legendPosition: 'RIGHT_LEGEND',
+              // Labels list each group's categories, so they need the width.
+              legendPosition: 'BOTTOM_LEGEND',
               pieHole: 0.5,
-              domain: src(detailFirst - 1, groupLast, 8, 9),
+              domain: src(detailFirst - 1, groupLast, groupLabelCol, groupLabelCol + 1),
               series: src(detailFirst - 1, groupLast, 9, 10),
             ),
           ),
