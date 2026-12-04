@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../services/auth_service.dart';
 
+/// The app logo (same artwork as the launcher icon).
 class AppLogo extends StatelessWidget {
   const AppLogo({super.key, this.size = 64});
   final double size;
@@ -13,12 +14,7 @@ class AppLogo extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(size * 0.3),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF6366F1), Color(0xFF8B5CF6), Color(0xFFEC4899)],
-        ),
+        borderRadius: BorderRadius.circular(size * 0.225),
         boxShadow: [
           BoxShadow(
             color: const Color(0xFF6366F1).withValues(alpha: 0.35),
@@ -27,7 +23,10 @@ class AppLogo extends StatelessWidget {
           ),
         ],
       ),
-      child: Icon(Icons.account_balance_wallet_rounded, color: Colors.white, size: size * 0.5),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.225),
+        child: Image.asset('assets/icon/icon.png', width: size, height: size, fit: BoxFit.cover),
+      ),
     );
   }
 }
