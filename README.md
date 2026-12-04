@@ -27,7 +27,7 @@ Flutter app (Android / iOS)
 | Tab | Contents |
 |---|---|
 | `Dashboard` | Expense Overview: summary cards (total spend, average per active month, highest month, top category), a Category × Month table with totals and % share, charts (category donut, monthly spending by category, monthly trend), and a **Month detail** section with a month selector that drives category, payment-method, spending-group and paid-by breakdowns and two more charts |
-| `All Expenses` | Every expense from every month in one formula-driven list, with **slicers** for Category, Payment method, Paid by, Month and Year |
+| `All Expenses` | Every expense from every month in one formula-driven list, with filter buttons on the header row and a total that follows the filter |
 | `November 2026`, `October 2026`, … | One tab per month, **created only when the first expense for that month is added**. Title and live total on rows 1–2, header on row 4, expenses from row 5. Columns: Date, Category, Subcategory, Description, Amount, Payment Method, Paid By, Notes, then hidden bookkeeping columns (ID, Created By, Created At, Updated At). Filter buttons on the header, Category/Subcategory/Payment dropdowns, alternating row colours |
 | `Money In` | Opening balances, income and borrowed money (Date, Type, Description, Account, Amount, Notes). The Dashboard compares it with spending: a Money in and Remaining row per month, and a balance and per-account breakdown for the selected month |
 | `_Meta` (hidden) | Currency, a copy of the collaborator list, custom categories, design version |

@@ -736,7 +736,7 @@ class GoogleBackend implements ExpenseBackend {
 
   /// Bump when the spreadsheet design changes; older sheets are upgraded
   /// automatically the next time an editor opens them.
-  static const int layoutVersion = 12;
+  static const int layoutVersion = 13;
 
   static sheets.Color _rgb(int hex) => sheets.Color(
         red: ((hex >> 16) & 0xFF) / 255,
@@ -1255,9 +1255,12 @@ class GoogleBackend implements ExpenseBackend {
     final stack = months.map((m) => '${_q(m)}!A$first:${Expense.letterNotes}').join(';');
     final values = <List<Object>>[
       ['All Expenses'],
-      ['Every expense from every month in one list. Use the slicers on the right or the ▼ '
-          'buttons to filter. To change an expense, edit it in the app or in its month tab.'],
-      [],
+      [
+        '=SUBTOTAL(102,E$first:E)&" expenses shown   ·   Every month in one list. Filter with the ▼ '
+            'buttons on the header row; the total below follows your filter. To change an expense, '
+            'edit it in the app or in its month tab."',
+      ],
+      ['', '', '', 'Filtered total', '=SUBTOTAL(109,E$first:E)'],
       [
         'Date', 'Category', 'Subcategory', 'Description', 'Amount', 'Payment Method', 'Paid By',
         'Notes', 'Month', 'Year',
@@ -1280,25 +1283,6 @@ class GoogleBackend implements ExpenseBackend {
 
     const h = Expense.headerRow - 1;
     final data = _range(tabId, h, null, 0, 10);
-    sheets.Request slicer(String name, int column, int row) => sheets.Request(
-          addSlicer: sheets.AddSlicerRequest(
-            slicer: sheets.Slicer(
-              spec: sheets.SlicerSpec(
-                dataRange: data,
-                columnIndex: column,
-                title: name,
-                applyToPivotTables: false,
-              ),
-              position: sheets.EmbeddedObjectPosition(
-                overlayPosition: sheets.OverlayPosition(
-                  anchorCell: sheets.GridCoordinate(sheetId: tabId, rowIndex: row, columnIndex: 11),
-                  widthPixels: 220,
-                  heightPixels: 80,
-                ),
-              ),
-            ),
-          ),
-        );
     await _sheets.spreadsheets.batchUpdate(
       sheets.BatchUpdateSpreadsheetRequest(requests: [
         for (final s in tab.slicers ?? <sheets.Slicer>[])
@@ -1336,29 +1320,15 @@ class GoogleBackend implements ExpenseBackend {
           _width(tabId, c, px),
         _align(_range(tabId, h, null, 0, 10), 'LEFT'),
         _align(_range(tabId, h, null, 4, 5), 'RIGHT'),
+        ..._totalRowFormat(tabId, 4, meta.currency),
         _banding(_range(tabId, h, null, 0, 10)),
+        // Filter buttons on the header row, like the month tabs. (Slicers
+        // from earlier versions are removed above.)
+        sheets.Request(setBasicFilter: sheets.SetBasicFilterRequest(filter: sheets.BasicFilter(range: data))),
       ]),
       id,
     );
-    final problems = <String>[];
-    for (final (name, col, row) in [
-      ('Category', 1, h),
-      ('Subcategory', 2, h + 5),
-      ('Payment method', 5, h + 10),
-      ('Paid by', 6, h + 15),
-      ('Month', 8, h + 20),
-      ('Year', 9, h + 25),
-    ]) {
-      try {
-        await _sheets.spreadsheets.batchUpdate(
-          sheets.BatchUpdateSpreadsheetRequest(requests: [slicer(name, col, row)]),
-          id,
-        );
-      } catch (e) {
-        problems.add('Slicer "$name": ${_explain(e)}');
-      }
-    }
-    return problems;
+    return const [];
   }
 
   /// Overview dashboard modelled on the reference workbook: summary cards,
