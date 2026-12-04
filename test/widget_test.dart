@@ -35,7 +35,14 @@ void main() {
     await tester.tap(find.text('Family Expenses'));
     await settle(tester, 15);
     expect(find.text('Monthly'), findsOneWidget);
+    // Balance card: the demo sheet has a salary each month.
+    expect(find.text('Balance'), findsOneWidget);
+    expect(find.text('Money in'), findsWidgets);
+    await tester.scrollUntilVisible(find.text('Spending by category'), 300,
+        scrollable: find.byType(Scrollable).first);
     expect(find.text('Spending by category'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Monthly'), -300,
+        scrollable: find.byType(Scrollable).first);
 
     // Switch to yearly and all time.
     await tester.tap(find.text('All time'));

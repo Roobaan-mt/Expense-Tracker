@@ -19,6 +19,7 @@ Future<String?> promptText(
     context: context,
     builder: (c) => AlertDialog(
       title: Text(title),
+      scrollable: true,
       content: TextField(
         controller: controller,
         autofocus: true,
@@ -77,6 +78,7 @@ Future<bool> deleteSheet(BuildContext context, HomeController home, SheetSummary
       builder: (c, setState) => AlertDialog(
         icon: Icon(Icons.delete_forever_rounded, color: scheme.error, size: 32),
         title: const Text('Delete spreadsheet?'),
+        scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

@@ -33,29 +33,39 @@ class HomeScreen extends StatelessWidget {
               pinned: true,
               toolbarHeight: 72,
               titleSpacing: 20,
-              title: Row(children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(_greeting(),
-                          style: t.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
-                      Text(user.firstName, style: t.headlineSmall),
-                    ],
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _greeting(),
+                          style: t.bodyMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        Text(user.firstName, style: t.headlineSmall),
+                      ],
+                    ),
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Add shared spreadsheet',
-                  icon: const Icon(Icons.link_rounded),
-                  onPressed: () => _join(context, home),
-                ),
-                const SizedBox(width: 4),
-                InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () => _push(context, const SettingsScreen()),
-                  child: UserAvatar(name: user.name, photoUrl: user.photoUrl, radius: 20),
-                ),
-              ]),
+                  IconButton(
+                    tooltip: 'Add shared spreadsheet',
+                    icon: const Icon(Icons.link_rounded),
+                    onPressed: () => _join(context, home),
+                  ),
+                  const SizedBox(width: 4),
+                  InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => _push(context, const SettingsScreen()),
+                    child: UserAvatar(
+                      name: user.name,
+                      photoUrl: user.photoUrl,
+                      radius: 20,
+                    ),
+                  ),
+                ],
+              ),
               bottom: PreferredSize(
                 preferredSize: const Size.fromHeight(60),
                 child: Padding(
@@ -73,16 +83,27 @@ class HomeScreen extends StatelessWidget {
                         color: scheme.surfaceContainerLowest,
                         borderRadius: BorderRadius.circular(11),
                         boxShadow: [
-                          BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 8),
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.06),
+                            blurRadius: 8,
+                          ),
                         ],
                       ),
                       indicatorPadding: const EdgeInsets.all(4),
-                      labelStyle: t.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+                      labelStyle: t.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                       labelColor: scheme.onSurface,
                       unselectedLabelColor: scheme.onSurfaceVariant,
                       tabs: [
-                        Tab(text: 'My spreadsheets${home.loading ? '' : ' (${home.mine.length})'}'),
-                        Tab(text: 'Shared with me${home.loading ? '' : ' (${home.shared.length})'}'),
+                        Tab(
+                          text:
+                              'My spreadsheets${home.loading ? '' : ' (${home.mine.length})'}',
+                        ),
+                        Tab(
+                          text:
+                              'Shared with me${home.loading ? '' : ' (${home.shared.length})'}',
+                        ),
                       ],
                     ),
                   ),
@@ -90,42 +111,50 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
           ],
-          body: Builder(builder: (context) {
-            if (home.loading) return const SkeletonList(header: false, count: 5);
-            if (home.error != null && home.sheets.isEmpty) {
-              return ErrorView(message: home.error!, onRetry: home.refresh);
-            }
-            return TabBarView(children: [
-              _SheetList(
-                sheets: home.mine,
-                empty: EmptyState(
-                  icon: Icons.table_chart_rounded,
-                  title: 'Create your first spreadsheet',
-                  message: 'Each spreadsheet is a separate expense group, such as '
-                      'Personal, Family or a trip.',
-                  action: FilledButton.icon(
-                    onPressed: () => _create(context),
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('New spreadsheet'),
+          body: Builder(
+            builder: (context) {
+              if (home.loading) {
+                return const SkeletonList(header: false, count: 5);
+              }
+              if (home.error != null && home.sheets.isEmpty) {
+                return ErrorView(message: home.error!, onRetry: home.refresh);
+              }
+              return TabBarView(
+                children: [
+                  _SheetList(
+                    sheets: home.mine,
+                    empty: EmptyState(
+                      icon: Icons.table_chart_rounded,
+                      title: 'Create your first spreadsheet',
+                      message:
+                          'Each spreadsheet is a separate expense group, such as '
+                          'Personal, Family or a trip.',
+                      action: FilledButton.icon(
+                        onPressed: () => _create(context),
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text('New spreadsheet'),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              _SheetList(
-                sheets: home.shared,
-                empty: EmptyState(
-                  icon: Icons.group_rounded,
-                  title: 'Nothing shared yet',
-                  message: 'When someone invites you, open the link from the invitation '
-                      'email here to add their spreadsheet.',
-                  action: OutlinedButton.icon(
-                    onPressed: () => _join(context, home),
-                    icon: const Icon(Icons.link_rounded),
-                    label: const Text('Add with link'),
+                  _SheetList(
+                    sheets: home.shared,
+                    empty: EmptyState(
+                      icon: Icons.group_rounded,
+                      title: 'Nothing shared yet',
+                      message:
+                          'When someone invites you, open the link from the invitation '
+                          'email here to add their spreadsheet.',
+                      action: OutlinedButton.icon(
+                        onPressed: () => _join(context, home),
+                        icon: const Icon(Icons.link_rounded),
+                        label: const Text('Add with link'),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ]);
-          }),
+                ],
+              );
+            },
+          ),
         ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _create(context),
@@ -145,16 +174,24 @@ class HomeScreen extends StatelessWidget {
 
   static void _push(BuildContext context, Widget screen) {
     final home = context.read<HomeController>();
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => ChangeNotifierProvider.value(value: home, child: screen),
-    ));
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) =>
+            ChangeNotifierProvider.value(value: home, child: screen),
+      ),
+    );
   }
 
   static Future<void> _create(BuildContext context) async {
     final home = context.read<HomeController>();
-    final created = await Navigator.of(context).push<SheetSummary>(MaterialPageRoute(
-      builder: (_) => ChangeNotifierProvider.value(value: home, child: const CreateSheetScreen()),
-    ));
+    final created = await Navigator.of(context).push<SheetSummary>(
+      MaterialPageRoute(
+        builder: (_) => ChangeNotifierProvider.value(
+          value: home,
+          child: const CreateSheetScreen(),
+        ),
+      ),
+    );
     if (created != null && context.mounted) openSheet(context, created);
   }
 
@@ -171,17 +208,20 @@ void openSheet(BuildContext context, SheetSummary s) {
   final home = context.read<HomeController>();
   final backend = home.backend;
   final user = context.read<AuthService>().user!;
-  Navigator.of(context).push(MaterialPageRoute(
-    builder: (_) => MultiProvider(
-      providers: [
-        ChangeNotifierProvider.value(value: home),
-        ChangeNotifierProvider(
-          create: (_) => SheetController(backend: backend, initial: s, user: user),
-        ),
-      ],
-      child: const SheetScreen(),
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: home),
+          ChangeNotifierProvider(
+            create: (_) =>
+                SheetController(backend: backend, initial: s, user: user),
+          ),
+        ],
+        child: const SheetScreen(),
+      ),
     ),
-  ));
+  );
 }
 
 class _SheetList extends StatelessWidget {
@@ -206,8 +246,10 @@ class _SheetList extends StatelessWidget {
               physics: const AlwaysScrollableScrollPhysics(),
               itemCount: sheets.length,
               separatorBuilder: (_, _) => const SizedBox(height: 12),
-              itemBuilder: (context, i) =>
-                  FadeSlideIn(index: i, child: _SheetCard(sheet: sheets[i], index: i)),
+              itemBuilder: (context, i) => FadeSlideIn(
+                index: i,
+                child: _SheetCard(sheet: sheets[i], index: i),
+              ),
             ),
     );
   }
@@ -229,14 +271,18 @@ class _SheetCard extends StatelessWidget {
 
   IconData get _icon {
     final n = sheet.name.toLowerCase();
-    if (n.contains('family') || n.contains('home')) return Icons.family_restroom_rounded;
+    if (n.contains('family') || n.contains('home')) {
+      return Icons.family_restroom_rounded;
+    }
     if (n.contains('trip') || n.contains('travel') || n.contains('vacation')) {
       return Icons.luggage_rounded;
     }
     if (n.contains('office') || n.contains('work') || n.contains('business')) {
       return Icons.work_rounded;
     }
-    if (n.contains('personal') || n.contains('my ')) return Icons.person_rounded;
+    if (n.contains('personal') || n.contains('my ')) {
+      return Icons.person_rounded;
+    }
     return Icons.receipt_long_rounded;
   }
 
@@ -248,13 +294,15 @@ class _SheetCard extends StatelessWidget {
     final subtitle = sheet.unavailable
         ? 'No access — the owner may have removed you'
         : sheet.isOwner
-            ? (sheet.isShared ? 'Shared · ' : 'Private · ') + _updated()
-            : 'Owned by ${sheet.ownerName.isNotEmpty ? sheet.ownerName : sheet.ownerEmail}';
+        ? (sheet.isShared ? 'Shared · ' : 'Private · ') + _updated()
+        : 'Owned by ${sheet.ownerName.isNotEmpty ? sheet.ownerName : sheet.ownerEmail}';
 
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: sheet.unavailable ? () => _menu(context) : () => openSheet(context, sheet),
+        onTap: sheet.unavailable
+            ? () => _menu(context)
+            : () => openSheet(context, sheet),
         onLongPress: () => _menu(context),
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -264,25 +312,39 @@ class _SheetCard extends StatelessWidget {
                 width: 52,
                 height: 52,
                 decoration: BoxDecoration(
-                  gradient: sheet.unavailable ? null : LinearGradient(colors: g),
+                  gradient: sheet.unavailable
+                      ? null
+                      : LinearGradient(colors: g),
                   color: sheet.unavailable ? scheme.surfaceContainerHigh : null,
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: Icon(sheet.unavailable ? Icons.lock_rounded : _icon,
-                    color: sheet.unavailable ? scheme.onSurfaceVariant : Colors.white),
+                child: Icon(
+                  sheet.unavailable ? Icons.lock_rounded : _icon,
+                  color: sheet.unavailable
+                      ? scheme.onSurfaceVariant
+                      : Colors.white,
+                ),
               ),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(sheet.name,
-                        style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(
+                      sheet.name,
+                      style: t.titleMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     const SizedBox(height: 4),
-                    Text(subtitle,
-                        style: t.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis),
+                    Text(
+                      subtitle,
+                      style: t.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ],
                 ),
               ),
@@ -301,87 +363,108 @@ class _SheetCard extends StatelessWidget {
     );
   }
 
-  String _updated() =>
-      sheet.modifiedTime == null ? 'Google Sheet' : 'Updated ${Dates.ago(sheet.modifiedTime)}';
+  String _updated() => sheet.modifiedTime == null
+      ? 'Google Sheet'
+      : 'Updated ${Dates.ago(sheet.modifiedTime)}';
 
   void _menu(BuildContext context) {
     final home = context.read<HomeController>();
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (c) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-              child: Text(sheet.name, style: Theme.of(c).textTheme.titleMedium),
-            ),
-            if (!sheet.unavailable) ...[
-              ListTile(
-                leading: const Icon(Icons.open_in_new_rounded),
-                title: const Text('Open'),
-                onTap: () {
-                  Navigator.pop(c);
-                  openSheet(context, sheet);
-                },
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                child: Text(
+                  sheet.name,
+                  style: Theme.of(c).textTheme.titleMedium,
+                ),
               ),
-              if (sheet.role.canEdit)
+              if (!sheet.unavailable) ...[
                 ListTile(
-                  leading: const Icon(Icons.edit_rounded),
-                  title: const Text('Rename'),
+                  leading: const Icon(Icons.open_in_new_rounded),
+                  title: const Text('Open'),
                   onTap: () {
                     Navigator.pop(c);
-                    renameSheet(context, home, sheet);
+                    openSheet(context, sheet);
                   },
                 ),
+                if (sheet.role.canEdit)
+                  ListTile(
+                    leading: const Icon(Icons.edit_rounded),
+                    title: const Text('Rename'),
+                    onTap: () {
+                      Navigator.pop(c);
+                      renameSheet(context, home, sheet);
+                    },
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.info_outline_rounded),
+                  title: const Text('Details'),
+                  onTap: () {
+                    Navigator.pop(c);
+                    openSheetDetails(context, sheet);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.group_rounded),
+                  title: Text(
+                    sheet.isOwner ? 'Manage collaborators' : 'Collaborators',
+                  ),
+                  onTap: () {
+                    Navigator.pop(c);
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => CollaboratorsScreen(
+                          sheet: sheet,
+                          backend: home.backend,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.table_view_rounded),
+                  title: const Text('Open in Google Sheets'),
+                  onTap: () {
+                    Navigator.pop(c);
+                    openInSheets(context, sheet);
+                  },
+                ),
+              ],
               ListTile(
-                leading: const Icon(Icons.info_outline_rounded),
-                title: const Text('Details'),
+                leading: const Icon(Icons.visibility_off_rounded),
+                title: const Text('Remove from app'),
+                subtitle: const Text(
+                  'Hides it for you only. Nothing is deleted.',
+                ),
                 onTap: () {
                   Navigator.pop(c);
-                  openSheetDetails(context, sheet);
+                  removeSheetFromApp(context, home, sheet);
                 },
               ),
-              ListTile(
-                leading: const Icon(Icons.group_rounded),
-                title: Text(sheet.isOwner ? 'Manage collaborators' : 'Collaborators'),
-                onTap: () {
-                  Navigator.pop(c);
-                  Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => CollaboratorsScreen(sheet: sheet, backend: home.backend),
-                  ));
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.table_view_rounded),
-                title: const Text('Open in Google Sheets'),
-                onTap: () {
-                  Navigator.pop(c);
-                  openInSheets(context, sheet);
-                },
-              ),
+              if (sheet.isOwner)
+                ListTile(
+                  leading: Icon(
+                    Icons.delete_forever_rounded,
+                    color: Theme.of(c).colorScheme.error,
+                  ),
+                  title: Text(
+                    'Delete spreadsheet',
+                    style: TextStyle(color: Theme.of(c).colorScheme.error),
+                  ),
+                  onTap: () {
+                    Navigator.pop(c);
+                    deleteSheet(context, home, sheet);
+                  },
+                ),
+              const SizedBox(height: 8),
             ],
-            ListTile(
-              leading: const Icon(Icons.visibility_off_rounded),
-              title: const Text('Remove from app'),
-              subtitle: const Text('Hides it for you only. Nothing is deleted.'),
-              onTap: () {
-                Navigator.pop(c);
-                removeSheetFromApp(context, home, sheet);
-              },
-            ),
-            if (sheet.isOwner)
-              ListTile(
-                leading: Icon(Icons.delete_forever_rounded, color: Theme.of(c).colorScheme.error),
-                title: Text('Delete spreadsheet',
-                    style: TextStyle(color: Theme.of(c).colorScheme.error)),
-                onTap: () {
-                  Navigator.pop(c);
-                  deleteSheet(context, home, sheet);
-                },
-              ),
-            const SizedBox(height: 8),
-          ],
+          ),
         ),
       ),
     );

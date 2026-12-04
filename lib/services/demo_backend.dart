@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/category.dart';
 import '../models/expense.dart';
+import '../models/money_in.dart';
 import '../models/sheet_models.dart';
 import 'backend.dart';
 
@@ -69,6 +70,15 @@ class DemoBackend implements ExpenseBackend {
       final days = m == 0 ? now.day : DateTime(month.year, month.month + 1, 0).day;
       family.expenses.add(_e(DateTime(month.year, month.month, 1), 'Rent', 'Monthly rent', 22000,
           userName, 'Bank Transfer'));
+      family.moneyIn.add(MoneyIn(
+        id: _uuid.v4(),
+        date: DateTime(month.year, month.month, 1),
+        amount: 85000,
+        type: MoneyIn.income,
+        description: 'Salary',
+        account: 'HDFC',
+        createdBy: userEmail,
+      ));
       final n = 10 + rnd.nextInt(12);
       for (var i = 0; i < n; i++) {
         final t = templates[rnd.nextInt(templates.length)];
@@ -229,8 +239,16 @@ class DemoBackend implements ExpenseBackend {
     await _delay();
     final s = _get(sheetId);
     final list = [...s.expenses]..sort((a, b) => b.date.compareTo(a.date));
-    return SheetData(summary: s.summary, meta: s.meta, expenses: list);
+    return SheetData(
+      summary: s.summary,
+      meta: s.meta,
+      expenses: list,
+      moneyIn: [...s.moneyIn]..sort((a, b) => b.date.compareTo(a.date)),
+    );
   }
+
+  @override
+  Future<List<String>> refreshLayout(String sheetId) async => const [];
 
   @override
   Future<void> saveMeta(String sheetId, SheetMeta meta) async {
@@ -262,6 +280,32 @@ class DemoBackend implements ExpenseBackend {
     await _delay();
     _requireEdit(sheetId);
     _get(sheetId).expenses.removeWhere((e) => e.id == expense.id);
+  }
+
+  @override
+  Future<MoneyIn> addMoneyIn(String sheetId, MoneyIn entry) async {
+    await _delay();
+    _requireEdit(sheetId);
+    _get(sheetId).moneyIn.add(entry);
+    return entry;
+  }
+
+  @override
+  Future<MoneyIn> updateMoneyIn(String sheetId, MoneyIn entry) async {
+    await _delay();
+    _requireEdit(sheetId);
+    final list = _get(sheetId).moneyIn;
+    final i = list.indexWhere((e) => e.id == entry.id);
+    if (i < 0) throw BackendException('Entry not found.');
+    list[i] = entry;
+    return entry;
+  }
+
+  @override
+  Future<void> deleteMoneyIn(String sheetId, MoneyIn entry) async {
+    await _delay();
+    _requireEdit(sheetId);
+    _get(sheetId).moneyIn.removeWhere((e) => e.id == entry.id);
   }
 
   @override
@@ -309,4 +353,5 @@ class _DemoSheet {
   SheetSummary summary;
   SheetMeta meta;
   final List<Expense> expenses = [];
+  final List<MoneyIn> moneyIn = [];
 }

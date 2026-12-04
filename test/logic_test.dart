@@ -19,7 +19,7 @@ void main() {
       expect(Expense.parseMonthTitle('_Meta'), isNull);
     });
 
-    test('round-trips through a sheet row', () {
+    test('round-trips through a sheet row (v2 layout)', () {
       final x = Expense(
         id: 'abc',
         date: DateTime(2026, 2, 28),
@@ -31,24 +31,43 @@ void main() {
         notes: 'n',
       );
       final row = x.toRow();
-      expect(row[1], '2026-02-28');
-      expect(row[4], "'=HYPERLINK(\"x\")", reason: 'formula injection is neutralised');
+      expect(row.length, Expense.headers.length);
+      expect(row[Expense.colDate], '2026-02-28');
+      expect(row[Expense.colAmount], 1234.5);
+      expect(row[Expense.colId], 'abc');
+      expect(row[Expense.colDescription], "'=HYPERLINK(\"x\")",
+          reason: 'formula injection is neutralised');
 
       // Sheets returns dates as serial numbers with SERIAL_NUMBER rendering.
       final serial = DateTime.utc(2026, 2, 28).difference(DateTime.utc(1899, 12, 30)).inDays;
-      final parsed = Expense.fromRow(['abc', serial, 1234.5, 'Food and Dining', 'd', 'Priya',
-        'Credit Card', 'n', 'me', row[9], row[10]])!;
+      final read = [...row]..[Expense.colDate] = serial;
+      final parsed = Expense.fromRow(read)!;
+      expect(parsed.id, 'abc');
       expect(parsed.date, DateTime(2026, 2, 28));
       expect(parsed.amount, 1234.5);
+      expect(parsed.category, 'Food and Dining');
       expect(parsed.paymentMethod, 'Credit Card');
+      expect(parsed.paidBy, 'Priya');
+    });
+
+    test('reads rows of the original layout', () {
+      final e = Expense.fromLegacyRow(
+          ['id1', '2026-11-30', 2000, 'Investments', 'Mutual fund', 'Roo', 'UPI', 'note'])!;
+      expect(e.id, 'id1');
+      expect(e.amount, 2000);
+      expect(e.category, 'Investments');
+      expect(e.description, 'Mutual fund');
+      expect(e.paymentMethod, 'UPI');
+      expect(Expense.fromLegacyRow(['', '2026-11-30', 5], fallbackId: 'f')!.id, 'f');
     });
 
     test('ignores blank or broken rows', () {
       expect(Expense.fromRow([]), isNull);
-      expect(Expense.fromRow(['', 45000, 10]), isNull);
-      expect(Expense.fromRow(['id', 'not a date', 10]), isNull);
-      expect(Expense.fromRow(['id', '2025-01-02', 'abc']), isNull);
-      expect(Expense.fromRow(['id', '2025-01-02', '₹1,200'])!.amount, 1200);
+      expect(Expense.fromRow(['2025-01-02', 'x', 'Food', 10]), isNull, reason: 'no ID');
+      expect(Expense.fromRow(['not a date', '', '', 10, '', '', '', 'id']), isNull);
+      expect(Expense.fromRow(['2025-01-02', '', '', 'abc', '', '', '', 'id']), isNull);
+      expect(Expense.fromRow(['2025-01-02', '', '', '₹1,200', '', '', '', 'id'])!.amount, 1200);
+      expect(Expense.fromRow(['2025-01-02', '', '', 5], fallbackId: 'new')!.id, 'new');
     });
   });
 

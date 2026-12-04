@@ -26,9 +26,11 @@ Flutter app (Android / iOS)
 
 | Tab | Contents |
 |---|---|
-| `Dashboard` | Totals per month and per category, written as live formulas so the sheet is useful in Google Sheets too |
-| `March 2025`, `February 2025`, … | One tab per month, **created only when the first expense for that month is added**. Columns: ID (hidden), Date, Amount, Category, Description, Paid By, Payment Method, Notes, Created By, Created At, Updated At |
-| `_Meta` (hidden) | Currency, a copy of the collaborator list, custom categories |
+| `Dashboard` | Expense Overview: summary cards (total spend, average per active month, highest month, top category), a Category × Month table with totals and % share, charts (category donut, monthly spending by category, monthly trend), and a **Month detail** section with a month selector that drives category, payment-method, spending-group and paid-by breakdowns and two more charts |
+| `All Expenses` | Every expense from every month in one formula-driven list, with **slicers** for Category, Payment method, Paid by, Month and Year |
+| `November 2026`, `October 2026`, … | One tab per month, **created only when the first expense for that month is added**. Title and live total on rows 1–2, header on row 4, expenses from row 5. Columns: Date, Description, Category, Amount, Payment Method, Paid By, Notes, then hidden bookkeeping columns (ID, Created By, Created At, Updated At). Filter buttons on the header, Category/Payment dropdowns, alternating row colours |
+| `Money In` | Opening balances, income and borrowed money (Date, Type, Description, Account, Amount, Notes). The Dashboard compares it with spending: a Money in and Remaining row per month, and a balance and per-account breakdown for the selected month |
+| `_Meta` (hidden) | Currency, a copy of the collaborator list, custom categories, design version |
 
 The month is always derived from the expense date. An expense dated March 2025 goes to the
 `March 2025` tab whatever today's date is. Changing an expense's date moves its row to the right
@@ -36,6 +38,20 @@ tab. When a month's last expense is deleted, that empty tab is removed.
 
 Rows typed directly into Google Sheets are picked up too; the app assigns them an ID the next
 time it loads the sheet.
+
+The sheet design is versioned. When an editor opens a spreadsheet made with an older design, the
+app converts and restyles it automatically. **⋮ › Rebuild sheet design** re-applies it on demand
+and reports any problems.
+
+### Money in and carry-over
+
+Each month can have money-in entries of a type (Opening balance, Salary / Income, Borrowed,
+Other) with an optional account. The app shows Money in, Spent and Remaining per month.
+
+When the first entry of a new month is added and the previous month has a tracked balance, the
+app offers to carry the remaining amount over as the new month's opening balance. The amount can
+be edited. Any difference is recorded in the previous month as **Untallied** (an expense when
+money is missing, money in when there is extra), so that month still adds up.
 
 ### Data safety
 

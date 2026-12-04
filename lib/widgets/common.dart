@@ -27,6 +27,7 @@ Future<bool> confirm(
     context: context,
     builder: (c) => AlertDialog(
       title: Text(title),
+      scrollable: true,
       content: Text(message),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
@@ -103,7 +104,12 @@ class ExpenseTile extends StatelessWidget {
     required this.money,
     this.onTap,
     this.showDate = true,
+    this.hero = false,
   });
+
+  /// Animate the icon into the details screen. Only one tile per expense may
+  /// set this on a screen (hero tags must be unique).
+  final bool hero;
 
   final Expense expense;
   final CategoryDef category;
@@ -128,7 +134,9 @@ class ExpenseTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(
           children: [
-            Hero(tag: 'cat-${expense.id}', child: CategoryAvatar(category)),
+            hero
+                ? Hero(tag: 'cat-${expense.id}', child: CategoryAvatar(category))
+                : CategoryAvatar(category),
             const SizedBox(width: 14),
             Expanded(
               child: Column(

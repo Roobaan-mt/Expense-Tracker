@@ -1,4 +1,5 @@
 import '../models/expense.dart';
+import '../models/money_in.dart';
 import '../models/sheet_models.dart';
 
 /// Thrown for failures that should be shown to the user as-is.
@@ -39,11 +40,21 @@ abstract class ExpenseBackend {
 
   Future<void> saveMeta(String sheetId, SheetMeta meta);
 
+  /// Re-applies the spreadsheet design (formatting, filters, dashboard).
+  /// Returns non-fatal problems, empty when everything was applied.
+  Future<List<String>> refreshLayout(String sheetId);
+
   Future<Expense> addExpense(String sheetId, Expense expense);
 
   Future<Expense> updateExpense(String sheetId, Expense original, Expense updated);
 
   Future<void> deleteExpense(String sheetId, Expense expense);
+
+  Future<MoneyIn> addMoneyIn(String sheetId, MoneyIn entry);
+
+  Future<MoneyIn> updateMoneyIn(String sheetId, MoneyIn entry);
+
+  Future<void> deleteMoneyIn(String sheetId, MoneyIn entry);
 
   Future<List<Member>> listMembers(String sheetId);
 

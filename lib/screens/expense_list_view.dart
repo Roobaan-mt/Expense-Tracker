@@ -151,6 +151,7 @@ class _ExpenseListViewState extends State<ExpenseListView> {
           }
           items.add(ExpenseTile(
             key: ValueKey(e.id),
+            hero: true,
             expense: e,
             category: sheet.categories.resolve(e.category),
             money: money,

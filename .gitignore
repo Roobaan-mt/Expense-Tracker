@@ -64,3 +64,7 @@ app.*.map.json
 .env.*
 *.apk
 *.aab
+
+# Personal reference workbooks (real balances)
+/docs/*.xlsx
+/dist/

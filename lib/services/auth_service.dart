@@ -201,8 +201,13 @@ class AuthService extends ChangeNotifier {
     }
     if (e is GoogleSignInException) {
       if (e.code == GoogleSignInExceptionCode.clientConfigurationError) {
-        return 'Google sign-in is not configured for this build. '
-            'Set GOOGLE_SERVER_CLIENT_ID (see README).';
+        final id = AppConfig.googleServerClientId;
+        final loaded = id.isEmpty
+            ? 'No client ID was loaded: run with --dart-define-from-file=config/google.json.'
+            : 'Client ID loaded (…${id.substring(0, id.length < 12 ? id.length : 12)}). '
+                'Check the Android OAuth client: package name and SHA-1 must match this build.';
+        return 'Google sign-in configuration error. $loaded\n\n'
+            'Details: ${e.description ?? 'none'}';
       }
       return e.description ?? e.code.name;
     }

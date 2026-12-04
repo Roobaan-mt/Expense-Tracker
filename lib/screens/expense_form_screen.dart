@@ -7,6 +7,7 @@ import '../models/expense.dart';
 import '../models/sheet_models.dart';
 import '../state/controllers.dart';
 import '../widgets/common.dart';
+import 'carry_over.dart';
 
 /// Add (when [expense] is null) or edit an expense.
 class ExpenseFormScreen extends StatefulWidget {
@@ -55,6 +56,8 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
     }
     setState(() => _saving = true);
     final nav = Navigator.of(context);
+    // First entry of a new month: offer to carry over last month's balance.
+    final offer = _isEdit ? null : sheet.pendingCarryOver(_date);
     try {
       if (_isEdit) {
         await sheet.updateExpense(
@@ -84,6 +87,9 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
       HapticFeedback.lightImpact();
       nav.pop(true);
       showSnack(context, _isEdit ? 'Expense updated' : 'Saved to ${Expense.monthTitle(_date)}');
+      if (offer != null && nav.context.mounted) {
+        await offerCarryOver(nav.context, sheet, offer);
+      }
     } catch (e) {
       if (mounted) showSnack(context, errorText(e), error: true);
     } finally {

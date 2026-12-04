@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'category.dart';
 import 'expense.dart';
+import 'money_in.dart';
 
 enum SheetRole { owner, editor, viewer }
 
@@ -97,9 +98,13 @@ class SheetMeta {
     this.customCategories = const [],
     this.members = const [],
     this.ownerEmail = '',
+    this.layoutVersion = 0,
   });
 
   final String currency;
+
+  /// Version of the spreadsheet formatting last applied (see GoogleBackend).
+  final int layoutVersion;
   final List<CategoryDef> customCategories;
 
   /// Mirror of the sharing list so non-owners can see collaborators.
@@ -111,12 +116,14 @@ class SheetMeta {
     List<CategoryDef>? customCategories,
     List<Member>? members,
     String? ownerEmail,
+    int? layoutVersion,
   }) =>
       SheetMeta(
         currency: currency ?? this.currency,
         customCategories: customCategories ?? this.customCategories,
         members: members ?? this.members,
         ownerEmail: ownerEmail ?? this.ownerEmail,
+        layoutVersion: layoutVersion ?? this.layoutVersion,
       );
 }
 
@@ -126,11 +133,13 @@ class SheetData {
     required this.summary,
     required this.meta,
     required this.expenses,
+    this.moneyIn = const [],
   });
 
   final SheetSummary summary;
   final SheetMeta meta;
   final List<Expense> expenses;
+  final List<MoneyIn> moneyIn;
 }
 
 class PaymentMethods {

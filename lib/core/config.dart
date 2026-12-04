@@ -15,4 +15,6 @@ class AppConfig {
 
   static const String dashboardTab = 'Dashboard';
   static const String metaTab = '_Meta';
+  static const String allExpensesTab = 'All Expenses';
+  static const String moneyInTab = 'Money In';
 }

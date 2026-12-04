@@ -3,8 +3,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../analytics/analytics.dart';
+import '../analytics/balance.dart';
 import '../models/category.dart';
 import '../models/expense.dart';
+import '../models/money_in.dart';
 import '../models/sheet_models.dart';
 import '../services/auth_service.dart';
 import '../services/backend.dart';
@@ -165,6 +167,7 @@ class SheetController extends ChangeNotifier {
   late SheetSummary summary;
   SheetMeta meta = const SheetMeta();
   List<Expense> expenses = [];
+  List<MoneyIn> moneyIn = [];
   bool loading = true;
   bool loaded = false;
   String? error;
@@ -206,6 +209,7 @@ class SheetController extends ChangeNotifier {
       summary = data.summary;
       meta = data.meta;
       expenses = data.expenses;
+      moneyIn = data.moneyIn;
       loaded = true;
       _invalidate();
     } catch (e) {
@@ -295,6 +299,121 @@ class SheetController extends ChangeNotifier {
     }
   }
 
+  // ------------------------------------------------------------ money in
+
+  /// Money in for the dashboard's current period.
+  double get periodMoneyIn => Balances.moneyInFor(moneyIn, _filter);
+
+  MonthBalance balanceFor(DateTime month) => Balances.month(expenses, moneyIn, month);
+
+  /// Account names used so far, for suggestions.
+  List<String> get accounts =>
+      ({for (final e in moneyIn) if (e.account.isNotEmpty) e.account}.toList()..sort());
+
+  MoneyIn newMoneyIn({
+    required DateTime date,
+    required double amount,
+    required String type,
+    String description = '',
+    String account = '',
+    String notes = '',
+  }) =>
+      MoneyIn(
+        id: _uuid.v4(),
+        date: date,
+        amount: amount,
+        type: type,
+        description: description,
+        account: account,
+        notes: notes,
+        createdBy: user.email,
+      );
+
+  void _sortMoneyIn() => moneyIn.sort((a, b) {
+        final c = b.date.compareTo(a.date);
+        return c != 0 ? c : b.createdAt.compareTo(a.createdAt);
+      });
+
+  Future<void> addMoneyIn(MoneyIn e) async {
+    moneyIn = [e, ...moneyIn];
+    _sortMoneyIn();
+    notifyListeners();
+    try {
+      await backend.addMoneyIn(summary.id, e);
+    } catch (_) {
+      moneyIn = moneyIn.where((x) => x.id != e.id).toList();
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<void> updateMoneyIn(MoneyIn updated) async {
+    updated = updated.copyWith(updatedAt: DateTime.now());
+    final before = moneyIn;
+    moneyIn = [for (final x in moneyIn) x.id == updated.id ? updated : x];
+    _sortMoneyIn();
+    notifyListeners();
+    try {
+      await backend.updateMoneyIn(summary.id, updated);
+    } catch (_) {
+      moneyIn = before;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<void> deleteMoneyIn(MoneyIn e) async {
+    final before = moneyIn;
+    moneyIn = moneyIn.where((x) => x.id != e.id).toList();
+    notifyListeners();
+    try {
+      await backend.deleteMoneyIn(summary.id, e);
+    } catch (_) {
+      moneyIn = before;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  /// Call before adding an entry dated [date]; see [Balances.pending].
+  CarryOver? pendingCarryOver(DateTime date) => Balances.pending(expenses, moneyIn, date);
+
+  /// Records the confirmed carry-over: an opening balance in the new month
+  /// and, if the amount was changed, the untallied difference in the old one.
+  Future<void> applyCarryOver(CarryOver offer, double accepted) async {
+    final plan = Balances.plan(offer, accepted);
+    final lastDay = DateTime(offer.to.year, offer.to.month, 0);
+    final fromName = Expense.monthTitle(offer.from);
+    final toName = Expense.monthTitle(offer.to);
+    if (plan.untalliedSpending > 0) {
+      await addExpense(newExpense(
+        date: lastDay,
+        amount: plan.untalliedSpending,
+        category: untalliedCategory,
+        description: 'Untallied amount',
+        paymentMethod: 'Other',
+        notes: 'Difference found when carrying the balance over to $toName',
+      ));
+    }
+    if (plan.untalliedMoneyIn > 0) {
+      await addMoneyIn(newMoneyIn(
+        date: lastDay,
+        amount: plan.untalliedMoneyIn,
+        type: MoneyIn.other,
+        description: 'Untallied amount',
+        notes: 'Difference found when carrying the balance over to $toName',
+      ));
+    }
+    if (plan.opening > 0) {
+      await addMoneyIn(newMoneyIn(
+        date: offer.to,
+        amount: plan.opening,
+        type: MoneyIn.openingBalance,
+        description: 'Carried over from $fromName',
+      ));
+    }
+  }
+
   Expense? byId(String id) {
     for (final e in expenses) {
       if (e.id == id) return e;
@@ -316,6 +435,9 @@ class SheetController extends ChangeNotifier {
       rethrow;
     }
   }
+
+  /// Re-applies the Google Sheet design; returns problems (empty = all good).
+  Future<List<String>> refreshLayout() => backend.refreshLayout(summary.id);
 
   Future<void> rename(String name) async {
     await backend.renameSheet(summary.id, name);

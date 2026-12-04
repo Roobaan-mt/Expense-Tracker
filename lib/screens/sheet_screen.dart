@@ -8,6 +8,7 @@ import 'categories_screen.dart';
 import 'dashboard_view.dart';
 import 'expense_form_screen.dart';
 import 'expense_list_view.dart';
+import 'money_in_view.dart';
 import 'sheet_actions.dart';
 import 'sheet_details_screen.dart';
 
@@ -91,6 +92,25 @@ class _SheetScreenState extends State<SheetScreen> {
                   }
                 case 'open':
                   openInSheets(context, sheet.summary);
+                case 'design':
+                  final problems = await withProgress(context, sheet.refreshLayout);
+                  if (problems == null || !context.mounted) return;
+                  if (problems.isEmpty) {
+                    showSnack(context, 'Google Sheet design updated');
+                  } else {
+                    showDialog<void>(
+                      context: context,
+                      builder: (c) => AlertDialog(
+                        title: const Text('Updated, with some problems'),
+                        content: SingleChildScrollView(
+                          child: SelectableText(problems.join('\n\n')),
+                        ),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK')),
+                        ],
+                      ),
+                    );
+                  }
               }
             },
             itemBuilder: (_) => [
@@ -99,6 +119,7 @@ class _SheetScreenState extends State<SheetScreen> {
               if (sheet.canEdit) ...[
                 const PopupMenuItem(value: 'rename', child: Text('Rename')),
                 const PopupMenuItem(value: 'categories', child: Text('Custom categories')),
+                const PopupMenuItem(value: 'design', child: Text('Rebuild sheet design')),
               ],
               const PopupMenuItem(value: 'open', child: Text('Open in Google Sheets')),
             ],
@@ -129,6 +150,7 @@ class _SheetScreenState extends State<SheetScreen> {
                 children: [
                   DashboardView(onCategoryTap: _showExpensesFor),
                   ExpenseListView(query: _query),
+                  const MoneyInView(),
                 ],
               ),
             ),
@@ -138,9 +160,10 @@ class _SheetScreenState extends State<SheetScreen> {
       floatingActionButton: sheet.loaded && sheet.canEdit
           ? FloatingActionButton.extended(
               heroTag: 'add-expense',
-              onPressed: () => _push(const ExpenseFormScreen()),
+              onPressed: () =>
+                  _tab == 2 ? openMoneyInForm(context) : _push(const ExpenseFormScreen()),
               icon: const Icon(Icons.add_rounded),
-              label: const Text('Add expense'),
+              label: Text(_tab == 2 ? 'Add money in' : 'Add expense'),
             )
           : null,
       bottomNavigationBar: NavigationBar(
@@ -156,6 +179,11 @@ class _SheetScreenState extends State<SheetScreen> {
             icon: Icon(Icons.receipt_long_outlined),
             selectedIcon: Icon(Icons.receipt_long_rounded),
             label: 'Expenses',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.account_balance_wallet_outlined),
+            selectedIcon: Icon(Icons.account_balance_wallet_rounded),
+            label: 'Money in',
           ),
         ],
       ),

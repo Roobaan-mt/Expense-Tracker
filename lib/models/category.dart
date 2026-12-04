@@ -55,12 +55,19 @@ const Map<String, IconData> categoryIcons = {
   'subscription': Icons.subscriptions_rounded,
   'tools': Icons.build_rounded,
   'charity': Icons.volunteer_activism_rounded,
+  'loan': Icons.request_quote_rounded,
+  'untallied': Icons.help_outline_rounded,
+  'meat': Icons.set_meal_rounded,
   'tag': Icons.label_rounded,
 };
+
+/// Spending that could not be accounted for when a month was tallied.
+const String untalliedCategory = 'Untallied';
 
 const List<CategoryDef> defaultCategories = [
   CategoryDef(name: 'Food and Dining', iconKey: 'restaurant', color: Color(0xFFFF7043)),
   CategoryDef(name: 'Groceries', iconKey: 'grocery', color: Color(0xFF66BB6A)),
+  CategoryDef(name: 'Meat', iconKey: 'meat', color: Color(0xFFD84315)),
   CategoryDef(name: 'Transportation', iconKey: 'bus', color: Color(0xFF42A5F5)),
   CategoryDef(name: 'Fuel', iconKey: 'fuel', color: Color(0xFF8D6E63)),
   CategoryDef(name: 'Shopping', iconKey: 'shopping', color: Color(0xFFEC407A)),
@@ -74,6 +81,8 @@ const List<CategoryDef> defaultCategories = [
   CategoryDef(name: 'Household', iconKey: 'chair', color: Color(0xFFA1887F)),
   CategoryDef(name: 'Investments', iconKey: 'trending', color: Color(0xFF00897B)),
   CategoryDef(name: 'Gifts', iconKey: 'gift', color: Color(0xFFFF8A65)),
+  CategoryDef(name: 'Donations', iconKey: 'charity', color: Color(0xFFE57373)),
+  CategoryDef(name: untalliedCategory, iconKey: 'untallied', color: Color(0xFF9E9E9E)),
   CategoryDef(name: 'Other', iconKey: 'more', color: Color(0xFF78909C)),
 ];
 

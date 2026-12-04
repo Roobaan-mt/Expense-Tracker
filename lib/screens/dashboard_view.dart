@@ -8,6 +8,7 @@ import '../state/controllers.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
 import 'expense_details_screen.dart';
+import 'money_in_view.dart';
 
 class DashboardView extends StatelessWidget {
   const DashboardView({super.key, required this.onCategoryTap});
@@ -89,6 +90,25 @@ class DashboardView extends StatelessWidget {
                 ),
               ),
             ]),
+          ),
+          const SizedBox(height: 12),
+          FadeSlideIn(
+            index: 3,
+            child: SectionCard(
+              title: 'Balance',
+              child: sheet.periodMoneyIn == 0
+                  ? Text(
+                      sheet.canEdit
+                          ? 'No money in recorded for this period. Add opening balances or '
+                              'income under "Money in" to see what is left.'
+                          : 'No money in recorded for this period.',
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
+                    )
+                  : BalanceRow(moneyIn: sheet.periodMoneyIn, spent: a.total, money: money),
+            ),
           ),
           const SizedBox(height: 16),
           if (a.count == 0)
