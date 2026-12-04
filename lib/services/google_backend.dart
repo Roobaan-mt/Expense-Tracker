@@ -736,7 +736,7 @@ class GoogleBackend implements ExpenseBackend {
 
   /// Bump when the spreadsheet design changes; older sheets are upgraded
   /// automatically the next time an editor opens them.
-  static const int layoutVersion = 11;
+  static const int layoutVersion = 12;
 
   static sheets.Color _rgb(int hex) => sheets.Color(
         red: ((hex >> 16) & 0xFF) / 255,
@@ -809,6 +809,12 @@ class GoogleBackend implements ExpenseBackend {
         r,
         sheets.CellFormat(horizontalAlignment: horizontal, verticalAlignment: middle ? 'MIDDLE' : null),
         middle ? 'horizontalAlignment,verticalAlignment' : 'horizontalAlignment',
+      );
+
+  /// Removes every dropdown / validation rule from a tab. Needed before
+  /// re-applying a layout: rules stay on their column when data moves.
+  static sheets.Request _clearValidation(int tab) => sheets.Request(
+        setDataValidation: sheets.SetDataValidationRequest(range: sheets.GridRange(sheetId: tab)),
       );
 
   static sheets.Request _resetFormats(int tab) => sheets.Request(
@@ -958,6 +964,7 @@ class GoogleBackend implements ExpenseBackend {
       if (sheet.basicFilter != null)
         sheets.Request(clearBasicFilter: sheets.ClearBasicFilterRequest(sheetId: tabId)),
       _resetFormats(tabId),
+      _clearValidation(tabId),
       ..._monthTabFormat(tabId, meta),
     ];
 
@@ -1170,6 +1177,7 @@ class GoogleBackend implements ExpenseBackend {
         if (tab.basicFilter != null)
           sheets.Request(clearBasicFilter: sheets.ClearBasicFilterRequest(sheetId: tabId)),
         _resetFormats(tabId),
+        _clearValidation(tabId),
         _sheetProps(tabId, frozenRows: Expense.headerRow),
         _format(_range(tabId, 0, 1, 0, 1), _titleFormat, 'textFormat'),
         _format(_range(tabId, 1, 2, 0, 1), _subtitleFormat, 'textFormat'),
@@ -1300,6 +1308,7 @@ class GoogleBackend implements ExpenseBackend {
         if (tab.basicFilter != null)
           sheets.Request(clearBasicFilter: sheets.ClearBasicFilterRequest(sheetId: tabId)),
         _resetFormats(tabId),
+        _clearValidation(tabId),
         _sheetProps(tabId, frozenRows: Expense.headerRow),
         _format(_range(tabId, 0, 1, 0, 1), _titleFormat, 'textFormat'),
         _format(_range(tabId, 1, 2, 0, 1), _subtitleFormat, 'textFormat'),
@@ -1590,7 +1599,7 @@ class GoogleBackend implements ExpenseBackend {
       for (final b in dash.bandedRanges ?? <sheets.BandedRange>[])
         sheets.Request(deleteBanding: sheets.DeleteBandingRequest(bandedRangeId: b.bandedRangeId)),
       sheets.Request(unmergeCells: sheets.UnmergeCellsRequest(range: sheets.GridRange(sheetId: tab))),
-      sheets.Request(setDataValidation: sheets.SetDataValidationRequest(range: sheets.GridRange(sheetId: tab))),
+      _clearValidation(tab),
       _resetFormats(tab),
       _sheetProps(tab, frozenRows: 0),
       _format(_range(tab, 0, 1, 0, 1),
