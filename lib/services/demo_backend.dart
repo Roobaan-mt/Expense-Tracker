@@ -145,12 +145,14 @@ class DemoBackend implements ExpenseBackend {
     );
   }
 
-  Expense _e(DateTime d, String cat, String desc, double amt, String paidBy, String method) =>
-      Expense(
+  Expense _e(DateTime d, String cat, String desc, double amt, String paidBy, String method) {
+    final (category, subcategory) = normalizeCategory(cat, '', desc, infer: true);
+    return Expense(
         id: _uuid.v4(),
         date: DateTime(d.year, d.month, d.day),
         amount: amt,
-        category: cat,
+        category: category,
+        subcategory: subcategory,
         description: desc,
         paidBy: paidBy,
         paymentMethod: method,
@@ -158,6 +160,7 @@ class DemoBackend implements ExpenseBackend {
         createdAt: d,
         updatedAt: d,
       );
+  }
 
   _DemoSheet _get(String id) {
     final s = _sheets[id];

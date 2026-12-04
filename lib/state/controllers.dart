@@ -184,7 +184,8 @@ class SheetController extends ChangeNotifier {
   Analytics get analytics => _analytics ??= Analytics.compute(expenses, _filter);
 
   CategoryCatalog? _catalog;
-  CategoryCatalog get categories => _catalog ??= CategoryCatalog(meta.customCategories);
+  CategoryCatalog get categories =>
+      _catalog ??= CategoryCatalog(meta.customCategories, meta.customSubcategories);
 
   bool get canEdit => summary.role.canEdit;
 
@@ -212,11 +213,44 @@ class SheetController extends ChangeNotifier {
       moneyIn = data.moneyIn;
       loaded = true;
       _invalidate();
+      _adoptNewCategories();
     } catch (e) {
       error = errorText(e);
     } finally {
       loading = false;
       notifyListeners();
+    }
+  }
+
+  /// Categories or subcategories that were typed directly into the Google
+  /// Sheet become real choices: listed in the app, and (for editors) saved
+  /// so the sheet's dropdowns and Dashboard include them too.
+  void _adoptNewCategories() {
+    final missing =
+        categories.missingFrom(expenses.map((e) => (e.category, e.subcategory)));
+    if (missing.categories.isEmpty && missing.subcategories.isEmpty) return;
+    final updated = meta.copyWith(
+      customCategories: [
+        ...meta.customCategories,
+        for (final name in missing.categories)
+          CategoryDef(
+            name: name,
+            iconKey: 'tag',
+            color: customCategoryColors[name.hashCode.abs() % customCategoryColors.length],
+            isCustom: true,
+          ),
+      ],
+      customSubcategories: {
+        ...meta.customSubcategories,
+        for (final e in missing.subcategories.entries)
+          e.key: [...(meta.customSubcategories[e.key] ?? const <String>[]), ...e.value],
+      },
+    );
+    if (canEdit) {
+      saveMeta(updated).then((_) {}, onError: (_) {});
+    } else {
+      meta = updated;
+      _invalidate();
     }
   }
 
@@ -234,6 +268,7 @@ class SheetController extends ChangeNotifier {
     required DateTime date,
     required double amount,
     required String category,
+    String subcategory = '',
     String description = '',
     String paidBy = '',
     String paymentMethod = 'Cash',
@@ -244,6 +279,7 @@ class SheetController extends ChangeNotifier {
         date: date,
         amount: amount,
         category: category,
+        subcategory: subcategory,
         description: description,
         paidBy: paidBy,
         paymentMethod: paymentMethod,
@@ -438,6 +474,26 @@ class SheetController extends ChangeNotifier {
 
   /// Re-applies the Google Sheet design; returns problems (empty = all good).
   Future<List<String>> refreshLayout() => backend.refreshLayout(summary.id);
+
+  /// Adds a subcategory to [category] for everyone using this spreadsheet.
+  Future<void> addSubcategory(String category, String name) async {
+    final current = meta.customSubcategories[category] ?? const <String>[];
+    await saveMeta(meta.copyWith(customSubcategories: {
+      ...meta.customSubcategories,
+      category: [...current, name],
+    }));
+  }
+
+  Future<void> removeSubcategory(String category, String name) async {
+    final left = (meta.customSubcategories[category] ?? const <String>[])
+        .where((s) => s != name)
+        .toList();
+    await saveMeta(meta.copyWith(customSubcategories: {
+      for (final e in meta.customSubcategories.entries)
+        if (e.key != category) e.key: e.value,
+      if (left.isNotEmpty) category: left,
+    }));
+  }
 
   Future<void> rename(String name) async {
     await backend.renameSheet(summary.id, name);

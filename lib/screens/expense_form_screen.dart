@@ -3,11 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/format.dart';
+import '../models/category.dart';
 import '../models/expense.dart';
 import '../models/sheet_models.dart';
 import '../state/controllers.dart';
 import '../widgets/common.dart';
 import 'carry_over.dart';
+import 'categories_screen.dart';
 
 /// Add (when [expense] is null) or edit an expense.
 class ExpenseFormScreen extends StatefulWidget {
@@ -27,6 +29,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
   late final _notes = TextEditingController(text: widget.expense?.notes ?? '');
   late DateTime _date = widget.expense?.date ?? Dates.today();
   late String? _category = widget.expense?.category;
+  late String _subcategory = widget.expense?.subcategory ?? '';
   late String _method = widget.expense?.paymentMethod ?? 'UPI';
   late String _paidBy = widget.expense?.paidBy ?? sheet.user.name;
   bool _saving = false;
@@ -66,6 +69,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
             date: _date,
             amount: amount,
             category: _category,
+            subcategory: _subcategory,
             description: _description.text.trim(),
             paidBy: _paidBy,
             paymentMethod: _method,
@@ -77,6 +81,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
           date: _date,
           amount: amount,
           category: _category!,
+          subcategory: _subcategory,
           description: _description.text.trim(),
           paidBy: _paidBy,
           paymentMethod: _method,
@@ -94,6 +99,21 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
       if (mounted) showSnack(context, errorText(e), error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _addSubcategory() async {
+    final name = await createSubcategory(context, sheet, _category!);
+    if (name != null && mounted) setState(() => _subcategory = name);
+  }
+
+  Future<void> _addCategory() async {
+    final created = await createCategory(context, sheet);
+    if (created != null && mounted) {
+      setState(() {
+        _category = created.name;
+        _subcategory = '';
+      });
     }
   }
 
@@ -213,21 +233,80 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
           const SizedBox(height: 24),
 
           _Label('Category'),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final c in sheet.categories.all)
-                ChoiceChip(
+          // All categories stay visible. The chosen one ends its row, and its
+          // subcategories follow directly beneath it, before the rest.
+          Builder(builder: (context) {
+            final all = sheet.categories.all;
+            final selected = all.indexWhere((c) => c.name == _category);
+            Widget chip(CategoryDef c) => ChoiceChip(
                   avatar: Icon(c.icon, size: 18, color: _category == c.name ? null : c.color),
                   label: Text(c.name),
                   selected: _category == c.name,
                   selectedColor: c.color.withValues(alpha: 0.22),
                   showCheckmark: false,
-                  onSelected: (_) => setState(() => _category = c.name),
+                  onSelected: (_) => setState(() {
+                    if (_category != c.name) _subcategory = '';
+                    _category = c.name;
+                  }),
+                );
+            final newChip = ActionChip(
+              avatar: const Icon(Icons.add_rounded, size: 18),
+              label: const Text('New'),
+              onPressed: _addCategory,
+            );
+            if (selected < 0) {
+              return Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [for (final c in all) chip(c), newChip],
+              );
+            }
+            final current = all[selected];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [for (final c in all.take(selected + 1)) chip(c)],
                 ),
-            ],
-          ),
+                Container(
+                  margin: const EdgeInsets.only(top: 8, bottom: 12, left: 6),
+                  padding: const EdgeInsets.only(left: 12),
+                  decoration: BoxDecoration(
+                    border: Border(left: BorderSide(color: current.color, width: 3)),
+                  ),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final sub in {
+                        ...current.subcategories,
+                        if (_subcategory.isNotEmpty) _subcategory,
+                      })
+                        ChoiceChip(
+                          label: Text(sub),
+                          selected: _subcategory == sub,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (v) => setState(() => _subcategory = v ? sub : ''),
+                        ),
+                      ActionChip(
+                        avatar: const Icon(Icons.add_rounded, size: 16),
+                        label: const Text('New subcategory'),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _addSubcategory,
+                      ),
+                    ],
+                  ),
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [for (final c in all.skip(selected + 1)) chip(c), newChip],
+                ),
+              ],
+            );
+          }),
           const SizedBox(height: 24),
 
           _Label('Date'),
@@ -255,12 +334,12 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
           ),
           const SizedBox(height: 24),
 
-          _Label('Description'),
+          _Label('Description (optional)'),
           TextField(
             controller: _description,
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(
-              hintText: 'What was it for?',
+              hintText: 'Any extra detail',
               prefixIcon: Icon(Icons.short_text_rounded),
             ),
           ),

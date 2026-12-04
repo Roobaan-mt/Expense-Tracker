@@ -290,7 +290,10 @@ class GoogleBackend implements ExpenseBackend {
   // ----------------------------------------------------------- sheet content
 
   @override
-  Future<SheetData> loadSheet(String sheetId) => _guard(() async {
+  Future<SheetData> loadSheet(String sheetId) => _guard(() => _load(sheetId));
+
+  /// [convert]: upgrade old tab layouts first, then read again (once).
+  Future<SheetData> _load(String sheetId, {bool convert = true}) async {
         final ss = await _sheets.spreadsheets.get(
           sheetId,
           $fields: 'properties.title,sheets.properties(sheetId,title,index)',
@@ -299,8 +302,8 @@ class GoogleBackend implements ExpenseBackend {
         final monthTabs = _monthTabs(sheetId);
         final hasMoneyInTab = _tabIds[sheetId]!.containsKey(AppConfig.moneyInTab);
         final ranges = [
-          "'${AppConfig.metaTab}'!A1:J500",
-          for (final t in monthTabs) "${_q(t)}!A1:K",
+          "'${AppConfig.metaTab}'!A1:M500",
+          for (final t in monthTabs) "${_q(t)}!A1:${Expense.letterLast}",
           if (hasMoneyInTab) "${_q(AppConfig.moneyInTab)}!A1:J",
         ];
         final res = await _sheets.spreadsheets.values.batchGet(
@@ -318,33 +321,17 @@ class GoogleBackend implements ExpenseBackend {
         var hasLegacyTabs = false;
         for (var t = 0; t < monthTabs.length && t + 1 < valueRanges.length; t++) {
           final rows = valueRanges[t + 1].values ?? <List<Object?>>[];
-          final legacy = rows.isNotEmpty &&
-              rows.first.isNotEmpty &&
-              '${rows.first.first}'.trim() == Expense.legacyFirstHeader;
-          if (legacy) {
-            // Original layout: read it; it is converted below.
-            hasLegacyTabs = true;
-            for (var r = 1; r < rows.length; r++) {
-              final e = Expense.fromLegacyRow(rows[r], fallbackId: 'imported-${_newTabId()}-$r');
-              if (e != null) expenses.add(e);
-            }
-            continue;
-          }
-          for (var r = Expense.firstDataRow - 1; r < rows.length; r++) {
-            final row = rows[r];
-            final hasId = row.length > Expense.colId && '${row[Expense.colId] ?? ''}'.trim().isNotEmpty;
-            final e = Expense.fromRow(row, fallbackId: 'imported-${_newTabId()}-$r');
-            if (e == null) continue;
-            expenses.add(e);
-            if (!hasId) {
-              idFixes.add(sheets.ValueRange(
-                range: '${_q(monthTabs[t])}!${Expense.letterId}${r + 1}',
-                values: [
-                  [e.id],
-                ],
-              ));
-            }
-          }
+          if (Expense.detectLayout(rows) != SheetLayout.v3) hasLegacyTabs = true;
+          expenses.addAll(Expense.parseTab(
+            rows,
+            newId: (r) => 'imported-${_newTabId()}-$r',
+            onMissingId: (r, e) => idFixes.add(sheets.ValueRange(
+              range: '${_q(monthTabs[t])}!${Expense.letterId}${r + 1}',
+              values: [
+                [e.id],
+              ],
+            )),
+          ));
         }
         final moneyIn = <MoneyIn>[];
         if (hasMoneyInTab && valueRanges.length > monthTabs.length + 1) {
@@ -382,9 +369,11 @@ class GoogleBackend implements ExpenseBackend {
         });
 
         final role = await _resolveRole(sheetId, meta);
-        if (role.canEdit && hasLegacyTabs) {
-          // Old row layout: convert before anything is written to it.
+        if (role.canEdit && hasLegacyTabs && convert) {
+          // Old layout: convert before anything is written to it, then read
+          // the converted data so IDs and categories match the sheet.
           await _applyLayout(sheetId, meta);
+          return _load(sheetId, convert: false);
         } else if (role.canEdit && meta.layoutVersion < layoutVersion) {
           // Only the design is outdated: refresh it in the background.
           unawaited(_applyLayout(sheetId, meta).then((_) {}, onError: (_) {}));
@@ -401,7 +390,7 @@ class GoogleBackend implements ExpenseBackend {
           expenses: expenses,
           moneyIn: moneyIn,
         );
-      });
+  }
 
   Future<SheetRole> _resolveRole(String sheetId, SheetMeta meta) async {
     try {
@@ -426,7 +415,8 @@ class GoogleBackend implements ExpenseBackend {
   @override
   Future<void> saveMeta(String sheetId, SheetMeta meta) => _guard(() async {
         await _writeMeta(sheetId, meta);
-        await _applyLayout(sheetId, meta);
+        // Dropdowns and the Dashboard pick the change up in the background.
+        unawaited(_applyLayout(sheetId, meta).then((_) {}, onError: (_) {}));
       });
 
   @override
@@ -436,7 +426,7 @@ class GoogleBackend implements ExpenseBackend {
         await _sheets.spreadsheets.values.append(
           sheets.ValueRange(values: [expense.toRow()]),
           sheetId,
-          '${_q(tab)}!A${Expense.headerRow}:K',
+          '${_q(tab)}!A${Expense.headerRow}:${Expense.letterLast}',
           valueInputOption: 'USER_ENTERED',
           insertDataOption: 'OVERWRITE',
         );
@@ -459,7 +449,7 @@ class GoogleBackend implements ExpenseBackend {
           await _sheets.spreadsheets.values.update(
             sheets.ValueRange(values: [updated.toRow()]),
             sheetId,
-            '${_q(original.monthKey)}!A$row:K$row',
+            '${_q(original.monthKey)}!A$row:${Expense.letterLast}$row',
             valueInputOption: 'USER_ENTERED',
           );
         } else {
@@ -746,7 +736,7 @@ class GoogleBackend implements ExpenseBackend {
 
   /// Bump when the spreadsheet design changes; older sheets are upgraded
   /// automatically the next time an editor opens them.
-  static const int layoutVersion = 7;
+  static const int layoutVersion = 9;
 
   static sheets.Color _rgb(int hex) => sheets.Color(
         red: ((hex >> 16) & 0xFF) / 255,
@@ -767,8 +757,7 @@ class GoogleBackend implements ExpenseBackend {
   static const _debtCategories = ['Loans & EMI'];
   static const _savingCategories = ['Investments'];
   static const _essentialCategories = [
-    'Rent', 'Bills and Utilities', 'Groceries', 'Meat', 'Transportation', 'Fuel',
-    'Healthcare', 'Education', 'Household',
+    'Housing', 'Bills and Utilities', 'Groceries', 'Transportation', 'Healthcare', 'Education',
   ];
 
   static String _moneyPattern(String currency, {bool decimals = true}) {
@@ -904,10 +893,20 @@ class GoogleBackend implements ExpenseBackend {
     final problems = <String>[];
     final ss = await _sheets.spreadsheets.get(
       id,
-      $fields: 'sheets(properties(sheetId,title,index),'
+      $fields: 'sheets(properties(sheetId,title,index,gridProperties(columnCount)),'
           'bandedRanges(bandedRangeId),basicFilter(range))',
     );
     _cacheTabs(id, ss);
+
+    // Custom categories that are now built in (or became subcategories)
+    // are dropped from the spreadsheet's own list.
+    final kept = meta.customCategories
+        .where((c) =>
+            !legacyCategories.containsKey(c.name) &&
+            !defaultCategories.any((d) => d.name.toLowerCase() == c.name.toLowerCase()))
+        .toList();
+    final cleaned = kept.length != meta.customCategories.length;
+    if (cleaned) meta = meta.copyWith(customCategories: kept);
 
     for (final sheet in ss.sheets ?? <sheets.Sheet>[]) {
       final title = sheet.properties!.title!;
@@ -919,26 +918,39 @@ class GoogleBackend implements ExpenseBackend {
       }
     }
     problems.addAll(await _writeSummaries(id, meta));
-    if (meta.layoutVersion < layoutVersion) {
+    if (meta.layoutVersion < layoutVersion || cleaned) {
       await _writeMeta(id, meta.copyWith(layoutVersion: layoutVersion));
     }
     return problems;
   }
 
-  /// Converts a v1 month tab to the v2 layout (if needed) and formats it.
+  /// Converts an older month tab to the current layout (if needed) and
+  /// formats it.
   Future<void> _upgradeMonthTab(String id, sheets.Sheet sheet, SheetMeta meta) async {
     final title = sheet.properties!.title!;
     final tabId = sheet.properties!.sheetId!;
+    final columns = sheet.properties!.gridProperties?.columnCount ?? 0;
+    if (columns < Expense.columnCount) {
+      await _sheets.spreadsheets.batchUpdate(
+        sheets.BatchUpdateSpreadsheetRequest(requests: [
+          sheets.Request(
+            appendDimension: sheets.AppendDimensionRequest(
+              sheetId: tabId,
+              dimension: 'COLUMNS',
+              length: Expense.columnCount - columns,
+            ),
+          ),
+        ]),
+        id,
+      );
+    }
     final res = await _sheets.spreadsheets.values.get(
       id,
-      '${_q(title)}!A1:K',
+      '${_q(title)}!A1:${Expense.letterLast}',
       valueRenderOption: 'UNFORMATTED_VALUE',
       dateTimeRenderOption: 'SERIAL_NUMBER',
     );
     final rows = res.values ?? <List<Object?>>[];
-    final legacy = rows.isNotEmpty &&
-        rows.first.isNotEmpty &&
-        '${rows.first.first}'.trim() == Expense.legacyFirstHeader;
 
     final requests = <sheets.Request>[
       for (final b in sheet.bandedRanges ?? <sheets.BandedRange>[])
@@ -949,13 +961,9 @@ class GoogleBackend implements ExpenseBackend {
       ..._monthTabFormat(tabId, meta),
     ];
 
-    if (legacy) {
+    if (Expense.detectLayout(rows) != SheetLayout.v3) {
       // One write that covers every old cell, so nothing is lost midway.
-      final expenses = <Expense>[];
-      for (var r = 1; r < rows.length; r++) {
-        final e = Expense.fromLegacyRow(rows[r], fallbackId: 'imported-${_newTabId()}-$r');
-        if (e != null) expenses.add(e);
-      }
+      final expenses = Expense.parseTab(rows, newId: (r) => 'imported-${_newTabId()}-$r');
       final grid = <List<Object>>[
         ..._monthFrame(title, meta),
         for (final e in expenses) e.toRow(),
@@ -1005,16 +1013,17 @@ class GoogleBackend implements ExpenseBackend {
   /// Formatting for a month tab (v2 layout).
   List<sheets.Request> _monthTabFormat(int tabId, SheetMeta meta) {
     const h = Expense.headerRow - 1; // 0-based header row
-    final categories = CategoryCatalog(meta.customCategories).all.map((c) => c.name).toList();
+    final catalog = CategoryCatalog(meta.customCategories, meta.customSubcategories);
+    final categories = catalog.all.map((c) => c.name).toList();
     return [
       _sheetProps(tabId, frozenRows: Expense.headerRow),
       _format(_range(tabId, 0, 1, 0, 1), _titleFormat, 'textFormat'),
       _format(_range(tabId, 1, 2, 0, 1), _subtitleFormat, 'textFormat'),
-      _format(_range(tabId, h, h + 1, 0, 11), _headerFormat, _headerFields),
+      _format(_range(tabId, h, h + 1, 0, Expense.columnCount), _headerFormat, _headerFields),
       _rowHeight(tabId, 0, 36),
       _rowHeight(tabId, h, 32),
       _format(
-        _range(tabId, h + 1, null, 0, 11),
+        _range(tabId, h + 1, null, 0, Expense.columnCount),
         sheets.CellFormat(
           verticalAlignment: 'MIDDLE',
           wrapStrategy: 'CLIP',
@@ -1035,18 +1044,22 @@ class GoogleBackend implements ExpenseBackend {
         ),
         'numberFormat,textFormat',
       ),
-      for (final (c, px) in [(0, 110), (1, 250), (2, 180), (3, 120), (4, 150), (5, 150), (6, 240)])
+      for (final (c, px) in [
+        (0, 110), (1, 170), (2, 170), (3, 240), (4, 120), (5, 150), (6, 150), (7, 240),
+      ])
         _width(tabId, c, px),
       for (var c = Expense.colId; c < Expense.headers.length; c++) _width(tabId, c, 120, hidden: true),
-      _align(_range(tabId, h, null, 0, 11), 'LEFT'),
+      _align(_range(tabId, h, null, 0, Expense.columnCount), 'LEFT'),
       _align(_range(tabId, h, null, Expense.colAmount, Expense.colAmount + 1), 'RIGHT'),
-      _banding(_range(tabId, h, null, 0, 11)),
+      _banding(_range(tabId, h, null, 0, Expense.columnCount)),
       sheets.Request(
         setBasicFilter: sheets.SetBasicFilterRequest(
-          filter: sheets.BasicFilter(range: _range(tabId, h, null, 0, 11)),
+          filter: sheets.BasicFilter(range: _range(tabId, h, null, 0, Expense.columnCount)),
         ),
       ),
       _dropdown(_range(tabId, h + 1, null, Expense.colCategory, Expense.colCategory + 1), categories),
+      _dropdown(_range(tabId, h + 1, null, Expense.colSubcategory, Expense.colSubcategory + 1),
+          catalog.allSubcategories),
       _dropdown(_range(tabId, h + 1, null, Expense.colPayment, Expense.colPayment + 1),
           PaymentMethods.all),
     ];
@@ -1204,17 +1217,20 @@ class GoogleBackend implements ExpenseBackend {
     }
     final tabId = tab!.properties!.sheetId!;
     const first = Expense.firstDataRow;
-    final stack = months.map((m) => '${_q(m)}!A$first:G').join(';');
+    final stack = months.map((m) => '${_q(m)}!A$first:${Expense.letterNotes}').join(';');
     final values = <List<Object>>[
       ['All Expenses'],
       ['Every expense from every month in one list. Use the slicers on the right or the ▼ '
           'buttons to filter. To change an expense, edit it in the app or in its month tab.'],
       [],
-      ['Date', 'Description', 'Category', 'Amount', 'Payment Method', 'Paid By', 'Notes', 'Month', 'Year'],
+      [
+        'Date', 'Category', 'Subcategory', 'Description', 'Amount', 'Payment Method', 'Paid By',
+        'Notes', 'Month', 'Year',
+      ],
       if (months.isNotEmpty)
         [
-          '=IFERROR(QUERY({$stack},"select * where Col4 is not null order by Col1 desc",0),"")',
-          '', '', '', '', '', '',
+          '=IFERROR(QUERY({$stack},"select * where Col5 is not null order by Col1 desc",0),"")',
+          '', '', '', '', '', '', '',
           '=ARRAYFORMULA(IF(A$first:A="","",TEXT(A$first:A,"mmmm yyyy")))',
           '=ARRAYFORMULA(IF(A$first:A="","",YEAR(A$first:A)))',
         ],
@@ -1228,7 +1244,7 @@ class GoogleBackend implements ExpenseBackend {
     );
 
     const h = Expense.headerRow - 1;
-    final data = _range(tabId, h, null, 0, 9);
+    final data = _range(tabId, h, null, 0, 10);
     sheets.Request slicer(String name, int column, int row) => sheets.Request(
           addSlicer: sheets.AddSlicerRequest(
             slicer: sheets.Slicer(
@@ -1240,7 +1256,7 @@ class GoogleBackend implements ExpenseBackend {
               ),
               position: sheets.EmbeddedObjectPosition(
                 overlayPosition: sheets.OverlayPosition(
-                  anchorCell: sheets.GridCoordinate(sheetId: tabId, rowIndex: row, columnIndex: 10),
+                  anchorCell: sheets.GridCoordinate(sheetId: tabId, rowIndex: row, columnIndex: 11),
                   widthPixels: 220,
                   heightPixels: 80,
                 ),
@@ -1260,40 +1276,42 @@ class GoogleBackend implements ExpenseBackend {
         _sheetProps(tabId, frozenRows: Expense.headerRow),
         _format(_range(tabId, 0, 1, 0, 1), _titleFormat, 'textFormat'),
         _format(_range(tabId, 1, 2, 0, 1), _subtitleFormat, 'textFormat'),
-        _format(_range(tabId, h, h + 1, 0, 9), _headerFormat, _headerFields),
+        _format(_range(tabId, h, h + 1, 0, 10), _headerFormat, _headerFields),
         _rowHeight(tabId, 0, 36),
         _rowHeight(tabId, h, 32),
         _format(_range(tabId, h + 1, null, 0, 1),
             sheets.CellFormat(numberFormat: sheets.NumberFormat(type: 'DATE', pattern: 'dd mmm yyyy')),
             'numberFormat'),
         _format(
-          _range(tabId, h + 1, null, 3, 4),
+          _range(tabId, h + 1, null, 4, 5),
           sheets.CellFormat(
             numberFormat: sheets.NumberFormat(type: 'CURRENCY', pattern: _moneyPattern(meta.currency)),
             textFormat: sheets.TextFormat(bold: true),
           ),
           'numberFormat,textFormat',
         ),
-        _format(_range(tabId, h + 1, null, 8, 9),
+        _format(_range(tabId, h + 1, null, 9, 10),
             sheets.CellFormat(numberFormat: sheets.NumberFormat(type: 'NUMBER', pattern: '0')),
             'numberFormat'),
         for (final (c, px) in [
-          (0, 110), (1, 250), (2, 180), (3, 120), (4, 150), (5, 150), (6, 220), (7, 140), (8, 70), (9, 24),
+          (0, 110), (1, 170), (2, 170), (3, 240), (4, 120), (5, 150), (6, 150), (7, 220), (8, 140),
+          (9, 70), (10, 24),
         ])
           _width(tabId, c, px),
-        _align(_range(tabId, h, null, 0, 9), 'LEFT'),
-        _align(_range(tabId, h, null, 3, 4), 'RIGHT'),
-        _banding(_range(tabId, h, null, 0, 9)),
+        _align(_range(tabId, h, null, 0, 10), 'LEFT'),
+        _align(_range(tabId, h, null, 4, 5), 'RIGHT'),
+        _banding(_range(tabId, h, null, 0, 10)),
       ]),
       id,
     );
     final problems = <String>[];
     for (final (name, col, row) in [
-      ('Category', 2, h),
-      ('Payment method', 4, h + 5),
-      ('Paid by', 5, h + 10),
-      ('Month', 7, h + 15),
-      ('Year', 8, h + 20),
+      ('Category', 1, h),
+      ('Subcategory', 2, h + 5),
+      ('Payment method', 5, h + 10),
+      ('Paid by', 6, h + 15),
+      ('Month', 8, h + 20),
+      ('Year', 9, h + 25),
     ]) {
       try {
         await _sheets.spreadsheets.batchUpdate(
@@ -1315,7 +1333,10 @@ class GoogleBackend implements ExpenseBackend {
     if (dash == null) return ['Dashboard tab is missing'];
     final tab = dash.properties!.sheetId!;
     final months = newestFirst.reversed.toList(); // oldest → newest, like the reference
-    final categories = CategoryCatalog(meta.customCategories).all.map((c) => c.name).toList();
+    final categories = CategoryCatalog(meta.customCategories, meta.customSubcategories)
+        .all
+        .map((c) => c.name)
+        .toList();
     const methods = PaymentMethods.all;
     final n = months.length;
     final a = Expense.letterAmount, c = Expense.letterCategory, p = Expense.letterPayment;
@@ -1328,7 +1349,7 @@ class GoogleBackend implements ExpenseBackend {
     final totalRow = lastCat + 1;
     final totalCol = 1 + n; // after the month columns
     final shareCol = totalCol + 1;
-    final lastCol = max(shareCol, 19);
+    final lastCol = max(shareCol, 23);
     final lm = n == 0 ? 'B' : _col(n); // last month column letter
     final tc = _col(totalCol);
 
@@ -1432,6 +1453,7 @@ class GoogleBackend implements ExpenseBackend {
       (12, 'Paid by'), (13, 'Amount'),
       (15, 'Balance'), (16, 'Amount'),
       (18, 'Account'), (19, 'Amount'),
+      (21, 'Category'), (22, 'Subcategory'), (23, 'Amount'),
     ]) {
       put(detailHeader, col, text);
     }
@@ -1487,6 +1509,11 @@ class GoogleBackend implements ExpenseBackend {
     put(detailFirst, 18,
         '=IFERROR(QUERY(FILTER({$miAccount,$miAmount},$miDate>=$start,$miDate<=$end,$miAccount<>""),'
         '"select Col1, sum(Col2) group by Col1 order by sum(Col2) desc label sum(Col2) \'\'",0),"")');
+    // Subcategory breakdown for the selected month.
+    put(detailFirst, 21,
+        '=IFERROR(QUERY({${ind(c)},${ind(Expense.letterSubcategory)},${ind(a)}},"select Col1, Col2, '
+        'sum(Col3) where Col3 is not null and Col2 is not null group by Col1, Col2 '
+        'order by sum(Col3) desc label sum(Col3) \'\'",0),"")');
     put(groupTotal, 8, 'Total');
     put(groupTotal, 9, '=SUM(J$detailFirst:J$groupLast)');
     put(groupTotal, 10, '=SUM(K$detailFirst:K$groupLast)');
@@ -1575,6 +1602,7 @@ class GoogleBackend implements ExpenseBackend {
       _align(_range(tab, totalRow, remainRow, 1, totalCol + 1), 'RIGHT'),
       // Balance block in the month detail.
       _format(_range(tab, dh + 1, detailEnd + 20, 19, 20), sheets.CellFormat(numberFormat: money), 'numberFormat'),
+      _format(_range(tab, dh + 1, detailEnd + 60, 23, 24), sheets.CellFormat(numberFormat: money), 'numberFormat'),
       for (final row in [availableRow, availableRow + 2])
         _format(_range(tab, row - 1, row, 15, 17), totalFormat, 'backgroundColor,textFormat'),
       // Month detail.
@@ -1601,7 +1629,7 @@ class GoogleBackend implements ExpenseBackend {
       ),
       _format(_range(tab, selectorRow - 1, selectorRow, 3, 4), _subtitleFormat, 'textFormat'),
       if (n > 0) _dropdown(_range(tab, selectorRow - 1, selectorRow, 1, 2), newestFirst, strict: true),
-      for (final (c0, c1) in [(0, 3), (4, 7), (8, 11), (12, 14), (15, 17), (18, 20)])
+      for (final (c0, c1) in [(0, 3), (4, 7), (8, 11), (12, 14), (15, 17), (18, 20), (21, 24)])
         _format(_range(tab, dh, dh + 1, c0, c1), _headerFormat, _headerFields),
       _rowHeight(tab, dh, 30),
       for (final col in [1, 5, 9, 13, 16])
@@ -1618,8 +1646,8 @@ class GoogleBackend implements ExpenseBackend {
       _align(_range(tab, h, totalRow, 1, shareCol + 1), 'RIGHT'),
       _align(_range(tab, selectorRow - 1, selectorRow, 0, 1), 'LEFT'),
       _align(_range(tab, selectorRow - 1, selectorRow, 1, 2), 'CENTER'),
-      for (final col in [0, 4, 8, 12, 15, 18]) _align(_range(tab, dh, detailEnd + 20, col, col + 1), 'LEFT'),
-      for (final col in [1, 2, 5, 6, 9, 10, 13, 16, 19])
+      for (final col in [0, 4, 8, 12, 15, 18, 21, 22]) _align(_range(tab, dh, detailEnd + 20, col, col + 1), 'LEFT'),
+      for (final col in [1, 2, 5, 6, 9, 10, 13, 16, 19, 23])
         _align(_range(tab, dh, detailEnd + 20, col, col + 1), 'RIGHT'),
       _format(_range(tab, detailEnd, detailEnd + 20, 13, 14), sheets.CellFormat(numberFormat: money),
           'numberFormat'),
@@ -1763,7 +1791,7 @@ class GoogleBackend implements ExpenseBackend {
   Future<SheetMeta> _readMeta(String id) async {
     final res = await _sheets.spreadsheets.values.get(
       id,
-      "'${AppConfig.metaTab}'!A1:J500",
+      "'${AppConfig.metaTab}'!A1:M500",
       valueRenderOption: 'UNFORMATTED_VALUE',
     );
     return _parseMeta(res.values ?? []);
@@ -1774,7 +1802,11 @@ class GoogleBackend implements ExpenseBackend {
     final settings = <String, String>{};
     final members = <Member>[];
     final categories = <CategoryDef>[];
+    final subcategories = <String, List<String>>{};
     for (final r in rows.skip(1)) {
+      if (cell(r, 11).isNotEmpty && cell(r, 12).isNotEmpty) {
+        subcategories.putIfAbsent(cell(r, 11), () => []).add(cell(r, 12));
+      }
       if (cell(r, 0).isNotEmpty) settings[cell(r, 0)] = cell(r, 1);
       if (cell(r, 3).isNotEmpty) {
         members.add(Member(
@@ -1798,6 +1830,7 @@ class GoogleBackend implements ExpenseBackend {
       layoutVersion: int.tryParse(settings['layoutVersion'] ?? '') ?? 0,
       members: members,
       customCategories: categories,
+      customSubcategories: subcategories,
     );
   }
 
@@ -1810,7 +1843,7 @@ class GoogleBackend implements ExpenseBackend {
       ['layoutVersion', '${meta.layoutVersion}'],
     ];
     await _sheets.spreadsheets.values.batchClear(
-      sheets.BatchClearValuesRequest(ranges: ["'$m'!A2:B500", "'$m'!H2:J500"]),
+      sheets.BatchClearValuesRequest(ranges: ["'$m'!A2:B500", "'$m'!H2:J500", "'$m'!L2:M500"]),
       id,
     );
     await _sheets.spreadsheets.values.batchUpdate(
@@ -1822,6 +1855,11 @@ class GoogleBackend implements ExpenseBackend {
               ['Setting', 'Value', '', 'Member Email', 'Role', 'Name', '', 'Category', 'Icon', 'Color'],
             ]),
           sheets.ValueRange(range: "'$m'!A2", values: settings),
+          sheets.ValueRange(range: "'$m'!L1", values: [
+            ['Subcategory Of', 'Subcategory'],
+            for (final e in meta.customSubcategories.entries)
+              for (final sub in e.value) [e.key, sub],
+          ]),
           if (meta.customCategories.isNotEmpty)
             sheets.ValueRange(
               range: "'$m'!H2",

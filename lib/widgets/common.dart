@@ -121,9 +121,9 @@ class ExpenseTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    final title = expense.description.isNotEmpty ? expense.description : expense.category;
+    final title = expense.title;
     final sub = [
-      if (expense.description.isNotEmpty) expense.category,
+      if (title != expense.category) expense.category,
       if (showDate) Dates.relative(expense.date),
       if (expense.paidBy.isNotEmpty) expense.paidBy,
     ].join(' · ');

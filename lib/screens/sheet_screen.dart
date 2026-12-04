@@ -118,7 +118,7 @@ class _SheetScreenState extends State<SheetScreen> {
               const PopupMenuItem(value: 'details', child: Text('Spreadsheet details')),
               if (sheet.canEdit) ...[
                 const PopupMenuItem(value: 'rename', child: Text('Rename')),
-                const PopupMenuItem(value: 'categories', child: Text('Custom categories')),
+                const PopupMenuItem(value: 'categories', child: Text('Categories and subcategories')),
                 const PopupMenuItem(value: 'design', child: Text('Rebuild sheet design')),
               ],
               const PopupMenuItem(value: 'open', child: Text('Open in Google Sheets')),

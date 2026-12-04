@@ -66,7 +66,7 @@ class ExpenseDetailsScreen extends StatelessWidget {
           const SizedBox(height: 6),
           Center(
             child: Text(
-              e.description.isNotEmpty ? e.description : e.category,
+              e.title,
               style: t.titleMedium?.copyWith(color: scheme.onSurfaceVariant),
               textAlign: TextAlign.center,
             ),
@@ -75,7 +75,7 @@ class ExpenseDetailsScreen extends StatelessWidget {
           Card(
             child: Column(children: [
               _Row(icon: Icons.calendar_today_rounded, label: 'Date', value: Dates.weekday(e.date)),
-              _Row(icon: cat.icon, label: 'Category', value: cat.name, iconColor: cat.color),
+              _Row(icon: cat.icon, label: 'Category', value: e.categoryPath, iconColor: cat.color),
               _Row(
                 icon: PaymentMethods.icon(e.paymentMethod),
                 label: 'Payment method',

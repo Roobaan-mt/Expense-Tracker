@@ -99,7 +99,11 @@ class SheetMeta {
     this.members = const [],
     this.ownerEmail = '',
     this.layoutVersion = 0,
+    this.customSubcategories = const {},
   });
+
+  /// Subcategories people added, by category name.
+  final Map<String, List<String>> customSubcategories;
 
   final String currency;
 
@@ -117,6 +121,7 @@ class SheetMeta {
     List<Member>? members,
     String? ownerEmail,
     int? layoutVersion,
+    Map<String, List<String>>? customSubcategories,
   }) =>
       SheetMeta(
         currency: currency ?? this.currency,
@@ -124,6 +129,7 @@ class SheetMeta {
         members: members ?? this.members,
         ownerEmail: ownerEmail ?? this.ownerEmail,
         layoutVersion: layoutVersion ?? this.layoutVersion,
+        customSubcategories: customSubcategories ?? this.customSubcategories,
       );
 }
 

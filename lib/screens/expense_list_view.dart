@@ -70,7 +70,7 @@ class ExpenseQuery {
         return false;
       }
       if (q.isNotEmpty) {
-        final hay = '${e.description} ${e.category} ${e.notes} ${e.paidBy} '
+        final hay = '${e.description} ${e.category} ${e.subcategory} ${e.notes} ${e.paidBy} '
                 '${e.paymentMethod} ${e.amount.toStringAsFixed(2)}'
             .toLowerCase();
         if (!hay.contains(q)) return false;

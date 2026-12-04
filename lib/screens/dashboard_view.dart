@@ -66,11 +66,7 @@ class DashboardView extends StatelessWidget {
                   icon: Icons.arrow_upward_rounded,
                   label: 'Highest',
                   value: a.highest == null ? '—' : money.format(a.highest!.amount),
-                  caption: a.highest == null
-                      ? null
-                      : (a.highest!.description.isNotEmpty
-                          ? a.highest!.description
-                          : a.highest!.category),
+                  caption: a.highest?.title,
                   onTap: a.highest == null ? null : () => openExpense(context, a.highest!),
                 ),
               ),
@@ -136,6 +132,23 @@ class DashboardView extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
+            if (a.bySubcategory.isNotEmpty) ...[
+              FadeSlideIn(
+                index: 4,
+                child: SectionCard(
+                  title: 'Top subcategories',
+                  child: BreakdownBars(
+                    slices: a.bySubcategory.take(8).toList(),
+                    money: money,
+                    leading: (label) => CategoryAvatar(
+                      sheet.categories.resolve(label.split(' › ').first),
+                      size: 36,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             FadeSlideIn(
               index: 4,
               child: SectionCard(

@@ -123,7 +123,7 @@ class SheetDetailsScreen extends StatelessWidget {
               if (sc.canEdit)
                 ListTile(
                   leading: const Icon(Icons.category_rounded),
-                  title: const Text('Custom categories'),
+                  title: const Text('Categories and subcategories'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) =>

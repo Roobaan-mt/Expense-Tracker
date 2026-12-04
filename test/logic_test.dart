@@ -19,12 +19,13 @@ void main() {
       expect(Expense.parseMonthTitle('_Meta'), isNull);
     });
 
-    test('round-trips through a sheet row (v2 layout)', () {
+    test('round-trips through a sheet row', () {
       final x = Expense(
         id: 'abc',
         date: DateTime(2026, 2, 28),
         amount: 1234.5,
         category: 'Food and Dining',
+        subcategory: 'Snacks',
         description: '=HYPERLINK("x")',
         paidBy: 'Priya',
         paymentMethod: 'Credit Card',
@@ -32,7 +33,9 @@ void main() {
       );
       final row = x.toRow();
       expect(row.length, Expense.headers.length);
+      expect(row.length, Expense.columnCount);
       expect(row[Expense.colDate], '2026-02-28');
+      expect(row[Expense.colSubcategory], 'Snacks');
       expect(row[Expense.colAmount], 1234.5);
       expect(row[Expense.colId], 'abc');
       expect(row[Expense.colDescription], "'=HYPERLINK(\"x\")",
@@ -40,34 +43,94 @@ void main() {
 
       // Sheets returns dates as serial numbers with SERIAL_NUMBER rendering.
       final serial = DateTime.utc(2026, 2, 28).difference(DateTime.utc(1899, 12, 30)).inDays;
-      final read = [...row]..[Expense.colDate] = serial;
-      final parsed = Expense.fromRow(read)!;
+      final parsed = Expense.fromRow([...row]..[Expense.colDate] = serial)!;
       expect(parsed.id, 'abc');
       expect(parsed.date, DateTime(2026, 2, 28));
       expect(parsed.amount, 1234.5);
       expect(parsed.category, 'Food and Dining');
+      expect(parsed.subcategory, 'Snacks');
+      expect(parsed.categoryPath, 'Food and Dining › Snacks');
       expect(parsed.paymentMethod, 'Credit Card');
       expect(parsed.paidBy, 'Priya');
     });
 
-    test('reads rows of the original layout', () {
-      final e = Expense.fromLegacyRow(
-          ['id1', '2026-11-30', 2000, 'Investments', 'Mutual fund', 'Roo', 'UPI', 'note'])!;
-      expect(e.id, 'id1');
-      expect(e.amount, 2000);
-      expect(e.category, 'Investments');
-      expect(e.description, 'Mutual fund');
-      expect(e.paymentMethod, 'UPI');
-      expect(Expense.fromLegacyRow(['', '2026-11-30', 5], fallbackId: 'f')!.id, 'f');
+    test('title falls back from description to subcategory to category', () {
+      Expense e(String sub, String desc) => Expense(
+          id: '1', date: DateTime(2026), amount: 1, category: 'Groceries', subcategory: sub, description: desc);
+      expect(e('Meat', 'Chicken').title, 'Chicken');
+      expect(e('Meat', '').title, 'Meat');
+      expect(e('', '').title, 'Groceries');
     });
 
     test('ignores blank or broken rows', () {
       expect(Expense.fromRow([]), isNull);
-      expect(Expense.fromRow(['2025-01-02', 'x', 'Food', 10]), isNull, reason: 'no ID');
-      expect(Expense.fromRow(['not a date', '', '', 10, '', '', '', 'id']), isNull);
-      expect(Expense.fromRow(['2025-01-02', '', '', 'abc', '', '', '', 'id']), isNull);
-      expect(Expense.fromRow(['2025-01-02', '', '', '₹1,200', '', '', '', 'id'])!.amount, 1200);
-      expect(Expense.fromRow(['2025-01-02', '', '', 5], fallbackId: 'new')!.id, 'new');
+      expect(Expense.fromRow(['2025-01-02', 'Food', '', 'x', 10]), isNull, reason: 'no ID');
+      expect(Expense.fromRow(['not a date', '', '', '', 10, '', '', '', 'id']), isNull);
+      expect(Expense.fromRow(['2025-01-02', '', '', '', 'abc', '', '', '', 'id']), isNull);
+      expect(Expense.fromRow(['2025-01-02', '', '', '', '₹1,200', '', '', '', 'id'])!.amount, 1200);
+      expect(Expense.fromRow(['2025-01-02', '', '', '', 5], fallbackId: 'new')!.id, 'new');
+    });
+  });
+
+  group('older sheet layouts', () {
+    String id(int r) => 'gen-$r';
+
+    test('v1 (ID first, header on row 1) is read and brought up to date', () {
+      final rows = <List<Object?>>[
+        ['ID', 'Date', 'Amount', 'Category', 'Description', 'Paid By', 'Payment Method', 'Notes'],
+        ['id1', '2026-11-30', 2000, 'Investments', 'Mutual fund', 'Sam', 'UPI', 'note'],
+        ['', '2026-11-30', 300, 'Fuel', 'Petrol', 'Sam', 'Cash', ''],
+      ];
+      expect(Expense.detectLayout(rows), SheetLayout.v1);
+      final list = Expense.parseTab(rows, newId: id);
+      expect(list.length, 2);
+      expect(list[0].id, 'id1');
+      expect(list[0].categoryPath, 'Investments › Mutual fund');
+      expect(list[0].description, 'Mutual fund', reason: 'descriptions are kept');
+      expect(list[1].id, 'gen-2');
+      expect(list[1].categoryPath, 'Transportation › Fuel');
+    });
+
+    test('v2 (no Subcategory column) is read and brought up to date', () {
+      const header = ['Date', 'Description', 'Category', 'Amount', 'Payment Method', 'Paid By', 'Notes', 'ID'];
+      final rows = <List<Object?>>[
+        ['November 2026 – Expenses'], [''], [], header,
+        ['2026-11-30', 'Chicken', 'Meat', 200, 'UPI', 'Sam', '', 'a'],
+        ['2026-11-30', 'Vegetables', 'Groceries', 40, 'UPI', 'Sam', '', 'b'],
+        ['2026-11-30', 'Pampers', 'Household', 600, 'UPI', 'Sam', '', 'c'],
+        ['2026-11-30', 'Weekend trip', 'Trips', 3000, 'UPI', 'Sam', '', 'd'],
+        ['2026-11-30', 'Rent', 'Rent', 9000, 'UPI', 'Sam', '', 'e'],
+        ['2026-11-30', 'To a friend', 'Family & Transfers', 500, 'UPI', 'Sam', '', 'f'],
+        ['2026-11-30', 'Something unusual', 'Shopping', 10, 'UPI', 'Sam', '', 'g'],
+      ];
+      expect(Expense.detectLayout(rows), SheetLayout.v2);
+      final by = {for (final e in Expense.parseTab(rows, newId: id)) e.id: e};
+      expect(by.length, 7);
+      expect(by['a']!.categoryPath, 'Groceries › Meat');
+      expect(by['a']!.description, 'Chicken');
+      expect(by['a']!.amount, 200);
+      expect(by['a']!.paymentMethod, 'UPI');
+      expect(by['b']!.categoryPath, 'Groceries › Vegetables');
+      expect(by['c']!.categoryPath, 'Shopping › Baby items');
+      expect(by['d']!.categoryPath, 'Travel › Trips');
+      expect(by['e']!.categoryPath, 'Housing › Rent');
+      expect(by['f']!.categoryPath, 'Family & Transfers', reason: 'no guess when unsure');
+      expect(by['g']!.categoryPath, 'Shopping');
+    });
+
+    test('v3 rows are taken as written and missing IDs are reported', () {
+      final rows = <List<Object?>>[
+        ['December 2026 – Expenses'], [''], [], Expense.headers,
+        ['2026-12-01', 'Groceries', 'Eggs', '', 60, 'Cash', 'Sam', '', 'x'],
+        ['2026-12-02', 'Groceries', '', 'Chicken', 200, 'Cash', 'Sam', ''],
+      ];
+      expect(Expense.detectLayout(rows), SheetLayout.v3);
+      final missing = <int>[];
+      final list = Expense.parseTab(rows, newId: id, onMissingId: (r, e) => missing.add(r));
+      expect(list[0].categoryPath, 'Groceries › Eggs');
+      expect(list[1].subcategory, '', reason: 'current-layout rows are never guessed');
+      expect(list[1].id, 'gen-5');
+      expect(missing, [5]);
     });
   });
 
@@ -129,13 +192,28 @@ void main() {
     expect(ExpenseBackend.parseSheetId('hello'), isNull);
   });
 
-  test('category catalog resolves custom and unknown names', () {
+  test('category catalog: custom categories, subcategories and renamed ones', () {
     final c = CategoryCatalog([
       const CategoryDef(name: 'Pets', iconKey: 'pets', color: Color(0xFF000000), isCustom: true),
-    ]);
+      // Was custom in older sheets; now built in or a subcategory.
+      const CategoryDef(name: 'Loans & EMI', iconKey: 'loan', color: Color(0xFF000000), isCustom: true),
+      const CategoryDef(name: 'Trips', iconKey: 'car', color: Color(0xFF000000), isCustom: true),
+    ], {
+      'Groceries': ['Sweets', 'eggs'],
+      'Pets': ['Food'],
+    });
     expect(c.all.last.name, 'Other');
+    expect(c.all.where((x) => x.name == 'Loans & EMI').length, 1);
+    expect(c.all.any((x) => x.name == 'Trips'), isFalse);
     expect(c.resolve('pets').iconKey, 'pets');
+    expect(c.subcategoriesOf('Pets'), ['Food']);
+    expect(c.subcategoriesOf('Groceries'),
+        ['Vegetables', 'Fruits', 'Meat', 'Eggs', 'Milk', 'Dairy', 'Provisions', 'Sweets']);
+    expect(c.subcategoriesOf('Food and Dining'), contains('Snacks'));
+    expect(c.allSubcategories.toSet().length, c.allSubcategories.length);
     expect(c.resolve('Something new').isCustom, isTrue);
+    // Every category name is unique.
+    expect(c.all.map((x) => x.name).toSet().length, c.all.length);
   });
 
   test('demo backend add / edit / delete', () async {

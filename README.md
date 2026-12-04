@@ -28,7 +28,7 @@ Flutter app (Android / iOS)
 |---|---|
 | `Dashboard` | Expense Overview: summary cards (total spend, average per active month, highest month, top category), a Category × Month table with totals and % share, charts (category donut, monthly spending by category, monthly trend), and a **Month detail** section with a month selector that drives category, payment-method, spending-group and paid-by breakdowns and two more charts |
 | `All Expenses` | Every expense from every month in one formula-driven list, with **slicers** for Category, Payment method, Paid by, Month and Year |
-| `November 2026`, `October 2026`, … | One tab per month, **created only when the first expense for that month is added**. Title and live total on rows 1–2, header on row 4, expenses from row 5. Columns: Date, Description, Category, Amount, Payment Method, Paid By, Notes, then hidden bookkeeping columns (ID, Created By, Created At, Updated At). Filter buttons on the header, Category/Payment dropdowns, alternating row colours |
+| `November 2026`, `October 2026`, … | One tab per month, **created only when the first expense for that month is added**. Title and live total on rows 1–2, header on row 4, expenses from row 5. Columns: Date, Category, Subcategory, Description, Amount, Payment Method, Paid By, Notes, then hidden bookkeeping columns (ID, Created By, Created At, Updated At). Filter buttons on the header, Category/Subcategory/Payment dropdowns, alternating row colours |
 | `Money In` | Opening balances, income and borrowed money (Date, Type, Description, Account, Amount, Notes). The Dashboard compares it with spending: a Money in and Remaining row per month, and a balance and per-account breakdown for the selected month |
 | `_Meta` (hidden) | Currency, a copy of the collaborator list, custom categories, design version |
 
@@ -42,6 +42,18 @@ time it loads the sheet.
 The sheet design is versioned. When an editor opens a spreadsheet made with an older design, the
 app converts and restyles it automatically. **⋮ › Rebuild sheet design** re-applies it on demand
 and reports any problems.
+
+### Categories and subcategories
+
+Every expense has a category and an optional subcategory (Groceries › Vegetables,
+Transportation › Fuel). Description is optional free text. The built-in tree lives in
+`lib/models/category.dart`; people can add their own categories and subcategories, which are
+stored in the spreadsheet's `_Meta` tab so collaborators share them.
+
+Spreadsheets made before subcategories existed are converted when an editor opens them: the
+Subcategory column is added, categories that became subcategories are remapped (Fuel →
+Transportation › Fuel), and a description that names a common item fills in its subcategory.
+Descriptions are kept.
 
 ### Money in and carry-over
 

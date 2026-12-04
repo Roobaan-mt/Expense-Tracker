@@ -67,6 +67,7 @@ class Analytics {
     required this.byCategory,
     required this.byPaymentMethod,
     required this.byPaidBy,
+    required this.bySubcategory,
     required this.monthly,
     required this.trend,
     required this.trendResolution,
@@ -81,6 +82,9 @@ class Analytics {
   final List<Slice> byCategory;
   final List<Slice> byPaymentMethod;
   final List<Slice> byPaidBy;
+
+  /// Spending by "Category › Subcategory" (expenses without one are left out).
+  final List<Slice> bySubcategory;
   final List<Point> monthly;
   final List<Point> trend;
   final TrendResolution trendResolution;
@@ -124,6 +128,8 @@ class Analytics {
       byCategory: _group(list, (e) => e.category),
       byPaymentMethod: _group(list, (e) => e.paymentMethod),
       byPaidBy: _group(list, (e) => e.paidBy.isEmpty ? 'Unknown' : e.paidBy),
+      bySubcategory:
+          _group(list.where((e) => e.subcategory.isNotEmpty).toList(), (e) => e.categoryPath),
       monthly: _monthly(all, filter, today),
       trend: _trend(all, list, filter, today),
       trendResolution:
