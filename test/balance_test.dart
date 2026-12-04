@@ -45,8 +45,13 @@ void main() {
   test('month balance and period money in', () {
     final b = Balances.month(spent, nov, DateTime(2026, 11, 15));
     expect(b.moneyIn, 60000);
+    expect(b.borrowed, 10000);
+    expect(b.ownMoney, 50000);
     expect(b.spent, 45000);
-    expect(b.remaining, 15000);
+    expect(b.remaining, 15000, reason: 'borrowed money counts as cash in hand');
+    const year = DashboardFilter(period: DashboardPeriod.yearly, year: 2026, month: 1);
+    expect(Balances.borrowedFor(nov, year), 10000);
+    expect(Balances.month(spent, nov, DateTime(2026, 12)).borrowed, 0);
     expect(
       Balances.moneyInFor(nov,
           const DashboardFilter(period: DashboardPeriod.monthly, year: 2026, month: 12)),

@@ -37,7 +37,9 @@ void main() {
     expect(find.text('Monthly'), findsOneWidget);
     // Balance card: the demo sheet has a salary each month.
     expect(find.text('Balance'), findsOneWidget);
-    expect(find.text('Money in'), findsWidgets);
+    expect(find.text('Remaining balance'), findsOneWidget, reason: 'on the spend card');
+    expect(find.text('Own money'), findsOneWidget);
+    expect(find.text('Borrowed'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Spending by category'), 300,
         scrollable: find.byType(Scrollable).first);
     expect(find.text('Spending by category'), findsOneWidget);

@@ -4,10 +4,25 @@ import 'analytics.dart';
 
 /// Money in, spending and what is left for one month.
 class MonthBalance {
-  const MonthBalance({required this.month, required this.moneyIn, required this.spent});
+  const MonthBalance({
+    required this.month,
+    required this.moneyIn,
+    required this.borrowed,
+    required this.spent,
+  });
   final DateTime month;
+
+  /// Everything available, borrowed money included.
   final double moneyIn;
+
+  /// The part of [moneyIn] that was borrowed.
+  final double borrowed;
   final double spent;
+
+  /// Opening balances, income and other money that is the person's own.
+  double get ownMoney => moneyIn - borrowed;
+
+  /// Cash actually left (borrowed money counts: it can be spent).
   double get remaining => moneyIn - spent;
 }
 
@@ -47,15 +62,21 @@ class Balances {
 
   static MonthBalance month(List<Expense> expenses, List<MoneyIn> moneyIn, DateTime month) {
     final m = DateTime(month.year, month.month);
+    final entries = moneyIn.where((e) => _sameMonth(e.date, m));
     return MonthBalance(
       month: m,
-      moneyIn: moneyIn.where((e) => _sameMonth(e.date, m)).fold(0, (s, e) => s + e.amount),
+      moneyIn: entries.fold(0, (s, e) => s + e.amount),
+      borrowed: entries.where((e) => e.type == MoneyIn.borrowed).fold(0, (s, e) => s + e.amount),
       spent: expenses.where((e) => _sameMonth(e.date, m)).fold(0, (s, e) => s + e.amount),
     );
   }
 
   static double moneyInFor(List<MoneyIn> moneyIn, DashboardFilter filter) =>
       moneyIn.where((e) => filter.includes(e.date)).fold(0, (s, e) => s + e.amount);
+
+  static double borrowedFor(List<MoneyIn> moneyIn, DashboardFilter filter) => moneyIn
+      .where((e) => filter.includes(e.date) && e.type == MoneyIn.borrowed)
+      .fold(0, (s, e) => s + e.amount);
 
   /// Call BEFORE adding an entry dated [date]. Returns an offer when that
   /// entry is the first one of its month and the previous month has a

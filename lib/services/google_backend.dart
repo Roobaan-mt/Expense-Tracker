@@ -736,7 +736,7 @@ class GoogleBackend implements ExpenseBackend {
 
   /// Bump when the spreadsheet design changes; older sheets are upgraded
   /// automatically the next time an editor opens them.
-  static const int layoutVersion = 16;
+  static const int layoutVersion = 17;
 
   static sheets.Color _rgb(int hex) => sheets.Color(
         red: ((hex >> 16) & 0xFF) / 255,
@@ -1015,17 +1015,48 @@ class GoogleBackend implements ExpenseBackend {
   }
 
   /// Rows 1–4 of a month tab: title, live subtitle, blank, header.
+  /// First column of the month balance (Own money · Borrowed · Spent ·
+  /// Remaining) shown at the top right of each month tab, on rows 1–2.
+  static const int _balanceCol = Expense.colAmount;
+
   List<List<Object>> _monthFrame(String title, SheetMeta meta) {
     List<Object> pad(List<Object> r) =>
         [...r, ...List<Object>.filled(Expense.headers.length - r.length, '')];
     final a = Expense.letterAmount;
     final idc = Expense.letterId;
     const first = Expense.firstDataRow;
+
+    // Balance for this month: money in (from the Money In tab) against
+    // everything spent on this tab, whatever filter is applied.
+    final month = Expense.parseMonthTitle(title);
+    final mi = _q(AppConfig.moneyInTab);
+    final miDate = '$mi!\$${MoneyIn.letterDate}\$$first:\$${MoneyIn.letterDate}';
+    final miAmount = '$mi!\$${MoneyIn.letterAmount}\$$first:\$${MoneyIn.letterAmount}';
+    final miType = '$mi!\$${MoneyIn.letterType}\$$first:\$${MoneyIn.letterType}';
+    String cell(int offset) => '${_col(_balanceCol + offset)}2';
+    String moneyIn(String typeTest) => month == null
+        ? '0'
+        : '=IFERROR(SUMIFS($miAmount,$miDate,">="&DATE(${month.year},${month.month},1),'
+            '$miDate,"<"&DATE(${month.year},${month.month + 1},1),$miType,"$typeTest"),0)';
+    List<Object> before(Object firstCell) =>
+        [firstCell, for (var i = 1; i < _balanceCol; i++) ''];
+
     return [
-      pad(['$title – Expenses']),
       pad([
-        '=SUBTOTAL(102,$a$first:$a)&" of "&COUNTA($idc$first:$idc)&" expenses shown   ·   '
-            'Filter with the ▼ buttons on the header row; the total below follows your filter."',
+        ...before('$title – Expenses'),
+        'OWN MONEY',
+        'BORROWED',
+        'SPENT',
+        '=IF(${cell(3)}<0,"OVERSPENT","REMAINING")',
+      ]),
+      pad([
+        ...before('=SUBTOTAL(102,$a$first:$a)&" of "&COUNTA($idc$first:$idc)&" expenses shown   ·   '
+            'Filter with the ▼ buttons; the total below follows your filter."'),
+        moneyIn('<>${MoneyIn.borrowed}'),
+        moneyIn(MoneyIn.borrowed),
+        '=SUM($a$first:$a)',
+        // Cash left: own money plus borrowed, minus what was spent.
+        '=${cell(0)}+${cell(1)}-${cell(2)}',
       ]),
       // Total row. SUBTOTAL(109) counts only the rows a filter leaves visible,
       // so filtering by category or subcategory shows that group's total.
@@ -1089,13 +1120,34 @@ class GoogleBackend implements ExpenseBackend {
         'numberFormat,textFormat',
       ),
       for (final (c, px) in [
-        (0, 110), (1, 170), (2, 170), (3, 240), (4, 120), (5, 150), (6, 150), (7, 240),
+        (0, 110), (1, 170), (2, 170), (3, 240), (4, 140), (5, 150), (6, 150), (7, 240),
       ])
         _width(tabId, c, px),
       for (var c = Expense.colId; c < Expense.headers.length; c++) _width(tabId, c, 120, hidden: true),
       _align(_range(tabId, h, null, 0, Expense.columnCount), 'LEFT'),
       _align(_range(tabId, h, null, Expense.colAmount, Expense.colAmount + 1), 'RIGHT'),
       ..._totalRowFormat(tabId, Expense.colAmount, meta.currency),
+      // Month balance at the top right (rows 1–2).
+      _format(
+        _range(tabId, 0, 1, _balanceCol, _balanceCol + 4),
+        sheets.CellFormat(
+          backgroundColor: _cardFill,
+          textFormat: sheets.TextFormat(bold: true, fontSize: 9, foregroundColor: _cardLabel),
+          verticalAlignment: 'BOTTOM',
+        ),
+        'backgroundColor,textFormat,verticalAlignment',
+      ),
+      _format(
+        _range(tabId, 1, 2, _balanceCol, _balanceCol + 4),
+        sheets.CellFormat(
+          backgroundColor: _cardFill,
+          textFormat: sheets.TextFormat(bold: true, fontSize: 12, foregroundColor: _navy),
+          numberFormat: sheets.NumberFormat(type: 'CURRENCY', pattern: _moneyPattern(meta.currency)),
+        ),
+        'backgroundColor,textFormat,numberFormat',
+      ),
+      _align(_range(tabId, 0, 2, _balanceCol, _balanceCol + 4), 'RIGHT', middle: false),
+      _rowHeight(tabId, 1, 28),
       _banding(_range(tabId, h, null, 0, Expense.columnCount)),
       sheets.Request(
         setBasicFilter: sheets.SetBasicFilterRequest(
@@ -1379,9 +1431,10 @@ class GoogleBackend implements ExpenseBackend {
     final lm = n == 0 ? 'B' : _col(n); // last month column letter
     final tc = _col(totalCol);
 
-    final moneyRow = totalRow + 1; // "Money in" per month
-    final remainRow = totalRow + 2; // "Remaining" per month
-    final chartRow1 = totalRow + 4; // 1-based row where charts start
+    final moneyRow = totalRow + 1; // "Own money" per month
+    final borrowedRow = totalRow + 2; // "Borrowed" per month
+    final remainRow = totalRow + 3; // "Remaining" per month
+    final chartRow1 = totalRow + 5; // 1-based row where charts start
     final chartRow2 = chartRow1 + 18;
     final detailRow = chartRow2 + 17;
     final selectorRow = detailRow + 1;
@@ -1452,18 +1505,24 @@ class GoogleBackend implements ExpenseBackend {
     final miAmount = '$mi!\$${MoneyIn.letterAmount}\$$f:\$${MoneyIn.letterAmount}';
     final miType = '$mi!\$${MoneyIn.letterType}\$$f:\$${MoneyIn.letterType}';
     final miAccount = '$mi!\$${MoneyIn.letterAccount}\$$f:\$${MoneyIn.letterAccount}';
-    put(moneyRow, 0, 'Money in');
+    put(moneyRow, 0, 'Own money');
+    put(borrowedRow, 0, 'Borrowed');
     put(remainRow, 0, 'Remaining');
     for (var i = 0; i < n; i++) {
       final d = Expense.parseMonthTitle(months[i])!;
+      final inMonth = '$miDate,">="&DATE(${d.year},${d.month},1),'
+          '$miDate,"<"&DATE(${d.year},${d.month + 1},1)';
       put(moneyRow, 1 + i,
-          '=IFERROR(SUMIFS($miAmount,$miDate,">="&DATE(${d.year},${d.month},1),'
-          '$miDate,"<"&DATE(${d.year},${d.month + 1},1)),0)');
+          '=IFERROR(SUMIFS($miAmount,$inMonth,$miType,"<>${MoneyIn.borrowed}"),0)');
+      put(borrowedRow, 1 + i,
+          '=IFERROR(SUMIFS($miAmount,$inMonth,$miType,"${MoneyIn.borrowed}"),0)');
     }
     put(moneyRow, totalCol, n == 0 ? 0 : '=SUM(B$moneyRow:$lm$moneyRow)');
+    put(borrowedRow, totalCol, n == 0 ? 0 : '=SUM(B$borrowedRow:$lm$borrowedRow)');
     for (var col = 1; col <= totalCol; col++) {
       final l = _col(col);
-      put(remainRow, col, '=$l$moneyRow-$l$totalRow');
+      // Cash left: own money plus borrowed, minus what was spent.
+      put(remainRow, col, '=$l$moneyRow+$l$borrowedRow-$l$totalRow');
     }
 
     // ---- Month detail with a month selector.

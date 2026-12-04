@@ -114,17 +114,26 @@ class _MonthCard extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(Dates.month(month), style: t.titleMedium),
           const SizedBox(height: 12),
-          BalanceRow(moneyIn: b.moneyIn, spent: b.spent, money: money),
+          BalanceRow(moneyIn: b.moneyIn, borrowed: b.borrowed, spent: b.spent, money: money),
         ]),
       ),
     );
   }
 }
 
-/// Money in · Spent · Remaining, side by side.
+/// Own money · Borrowed · Spent · Remaining, in a two-by-two grid.
 class BalanceRow extends StatelessWidget {
-  const BalanceRow({super.key, required this.moneyIn, required this.spent, required this.money});
+  const BalanceRow({
+    super.key,
+    required this.moneyIn,
+    required this.borrowed,
+    required this.spent,
+    required this.money,
+  });
+
+  /// Everything available, borrowed money included.
   final double moneyIn;
+  final double borrowed;
   final double spent;
   final Money money;
 
@@ -145,16 +154,22 @@ class BalanceRow extends StatelessWidget {
             ),
           ]),
         );
-    return Row(children: [
-      cell('Money in', money.format(moneyIn)),
-      const SizedBox(width: 12),
-      cell('Spent', money.format(spent)),
-      const SizedBox(width: 12),
-      cell(
-        remaining < 0 ? 'Overspent' : 'Remaining',
-        money.format(remaining.abs()),
-        color: remaining < 0 ? scheme.error : null,
-      ),
+    return Column(children: [
+      Row(children: [
+        cell('Own money', money.format(moneyIn - borrowed)),
+        const SizedBox(width: 12),
+        cell('Borrowed', money.format(borrowed)),
+      ]),
+      const SizedBox(height: 12),
+      Row(children: [
+        cell('Spent', money.format(spent)),
+        const SizedBox(width: 12),
+        cell(
+          remaining < 0 ? 'Overspent' : 'Remaining',
+          money.format(remaining.abs()),
+          color: remaining < 0 ? scheme.error : null,
+        ),
+      ]),
     ]);
   }
 }

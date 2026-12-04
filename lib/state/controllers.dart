@@ -340,6 +340,9 @@ class SheetController extends ChangeNotifier {
   /// Money in for the dashboard's current period.
   double get periodMoneyIn => Balances.moneyInFor(moneyIn, _filter);
 
+  /// The borrowed part of [periodMoneyIn].
+  double get periodBorrowed => Balances.borrowedFor(moneyIn, _filter);
+
   MonthBalance balanceFor(DateTime month) => Balances.month(expenses, moneyIn, month);
 
   /// Account names used so far, for suggestions.

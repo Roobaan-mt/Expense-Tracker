@@ -35,7 +35,14 @@ class DashboardView extends StatelessWidget {
         children: [
           _FilterBar(sheet: sheet),
           const SizedBox(height: 16),
-          FadeSlideIn(child: _HeroCard(analytics: a, money: money)),
+          FadeSlideIn(
+            child: _HeroCard(
+              analytics: a,
+              money: money,
+              // Only when money in is recorded for the period.
+              remaining: sheet.periodMoneyIn == 0 ? null : sheet.periodMoneyIn - a.total,
+            ),
+          ),
           const SizedBox(height: 12),
           FadeSlideIn(
             index: 1,
@@ -103,7 +110,12 @@ class DashboardView extends StatelessWidget {
                           .bodySmall
                           ?.copyWith(color: scheme.onSurfaceVariant),
                     )
-                  : BalanceRow(moneyIn: sheet.periodMoneyIn, spent: a.total, money: money),
+                  : BalanceRow(
+                      moneyIn: sheet.periodMoneyIn,
+                      borrowed: sheet.periodBorrowed,
+                      spent: a.total,
+                      money: money,
+                    ),
             ),
           ),
           const SizedBox(height: 16),
@@ -352,9 +364,12 @@ class _FilterBar extends StatelessWidget {
 }
 
 class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.analytics, required this.money});
+  const _HeroCard({required this.analytics, required this.money, this.remaining});
   final Analytics analytics;
   final Money money;
+
+  /// Money in minus spent for the period; null when no money in is recorded.
+  final double? remaining;
 
   @override
   Widget build(BuildContext context) {
@@ -407,6 +422,40 @@ class _HeroCard extends StatelessWidget {
               ),
             ),
           ),
+          if (remaining != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(children: [
+                Icon(
+                  remaining! < 0
+                      ? Icons.warning_amber_rounded
+                      : Icons.account_balance_wallet_rounded,
+                  size: 18,
+                  color: Colors.white,
+                ),
+                const SizedBox(width: 8),
+                Text(remaining! < 0 ? 'Overspent' : 'Remaining balance',
+                    style: t.bodyMedium?.copyWith(color: Colors.white.withValues(alpha: 0.9))),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      money.format(remaining!.abs()),
+                      style: t.titleMedium
+                          ?.copyWith(color: Colors.white, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          ],
           const SizedBox(height: 14),
           Wrap(
             spacing: 8,
