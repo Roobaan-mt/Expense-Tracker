@@ -2,6 +2,7 @@ import 'package:flutter/painting.dart' show Color;
 import 'package:expense_tracker/analytics/analytics.dart';
 import 'package:expense_tracker/models/category.dart';
 import 'package:expense_tracker/models/expense.dart';
+import 'package:expense_tracker/screens/expense_list_view.dart';
 import 'package:expense_tracker/services/backend.dart';
 import 'package:expense_tracker/services/demo_backend.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -182,6 +183,28 @@ void main() {
       expect(Analytics.availableYears(data, now), [2026, 2025]);
       expect(Analytics.availableMonths(data, now).first, DateTime(2026, 3));
     });
+  });
+
+  test('expense list filters by category and subcategory', () {
+    Expense x(String id, String cat, String sub) => Expense(
+        id: id, date: DateTime(2026, 12, 1), amount: 10, category: cat, subcategory: sub);
+    final all = [
+      x('1', 'Groceries', 'Meat'),
+      x('2', 'Groceries', 'Vegetables'),
+      x('3', 'Entertainment', 'Subscriptions'),
+      x('4', 'Bills and Utilities', 'Subscriptions'),
+      x('5', 'Groceries', ''),
+    ];
+    List<String> ids(ExpenseQuery q) => q.apply(all).map((e) => e.id).toList()..sort();
+    expect(ids(const ExpenseQuery(subcategories: {'Groceries › Meat'})), ['1']);
+    expect(ids(const ExpenseQuery(subcategories: {'Groceries › Meat', 'Groceries › Vegetables'})),
+        ['1', '2']);
+    // Same subcategory name under two categories stays separate.
+    expect(ids(const ExpenseQuery(subcategories: {'Entertainment › Subscriptions'})), ['3']);
+    expect(ids(const ExpenseQuery(categories: {'Groceries'})), ['1', '2', '5']);
+    expect(ids(const ExpenseQuery(categories: {'Groceries'}, subcategories: {'Groceries › Meat'})), ['1']);
+    expect(const ExpenseQuery(subcategories: {'a'}).activeFilters, 1);
+    expect(ids(const ExpenseQuery(search: 'vegetables')), ['2']);
   });
 
   test('parses sheet links and IDs', () {

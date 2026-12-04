@@ -23,6 +23,7 @@ class ExpenseQuery {
   const ExpenseQuery({
     this.search = '',
     this.categories = const {},
+    this.subcategories = const {},
     this.methods = const {},
     this.payers = const {},
     this.range,
@@ -31,6 +32,9 @@ class ExpenseQuery {
 
   final String search;
   final Set<String> categories;
+
+  /// Selected "Category › Subcategory" paths.
+  final Set<String> subcategories;
   final Set<String> methods;
   final Set<String> payers;
   final DateTimeRange? range;
@@ -38,6 +42,7 @@ class ExpenseQuery {
 
   int get activeFilters =>
       (categories.isNotEmpty ? 1 : 0) +
+      (subcategories.isNotEmpty ? 1 : 0) +
       (methods.isNotEmpty ? 1 : 0) +
       (payers.isNotEmpty ? 1 : 0) +
       (range != null ? 1 : 0);
@@ -45,6 +50,7 @@ class ExpenseQuery {
   ExpenseQuery copyWith({
     String? search,
     Set<String>? categories,
+    Set<String>? subcategories,
     Set<String>? methods,
     Set<String>? payers,
     DateTimeRange? range,
@@ -54,6 +60,7 @@ class ExpenseQuery {
       ExpenseQuery(
         search: search ?? this.search,
         categories: categories ?? this.categories,
+        subcategories: subcategories ?? this.subcategories,
         methods: methods ?? this.methods,
         payers: payers ?? this.payers,
         range: clearRange ? null : (range ?? this.range),
@@ -64,6 +71,7 @@ class ExpenseQuery {
     final q = search.trim().toLowerCase();
     final list = all.where((e) {
       if (categories.isNotEmpty && !categories.contains(e.category)) return false;
+      if (subcategories.isNotEmpty && !subcategories.contains(e.categoryPath)) return false;
       if (methods.isNotEmpty && !methods.contains(e.paymentMethod)) return false;
       if (payers.isNotEmpty && !payers.contains(e.paidBy)) return false;
       if (range != null && (e.date.isBefore(range!.start) || e.date.isAfter(range!.end))) {
@@ -215,7 +223,44 @@ class _ExpenseListViewState extends State<ExpenseListView> {
                         query.categories,
                         icon: (n) => sheet.categories.resolve(n).icon,
                       );
-                      if (r != null) q = q.copyWith(categories: r);
+                      if (r != null) {
+                        q = q.copyWith(
+                          categories: r,
+                          subcategories: r.isEmpty
+                              ? q.subcategories
+                              : q.subcategories.where((p) => r.contains(p.split(' › ').first)).toSet(),
+                        );
+                      }
+                    },
+                  ),
+                  _chip(
+                    context,
+                    icon: Icons.account_tree_rounded,
+                    label: query.subcategories.isEmpty
+                        ? 'Subcategory'
+                        : query.subcategories.length == 1
+                            ? query.subcategories.first.split(' › ').last
+                            : '${query.subcategories.length} subcategories',
+                    selected: query.subcategories.isNotEmpty,
+                    onTap: () async {
+                      // Subcategories of the chosen categories, or of all of them.
+                      final paths = <String>{
+                        for (final c in sheet.categories.all)
+                          if (query.categories.isEmpty || query.categories.contains(c.name))
+                            for (final sub in c.subcategories) '${c.name} › $sub',
+                        for (final e in sheet.expenses)
+                          if (e.subcategory.isNotEmpty &&
+                              (query.categories.isEmpty || query.categories.contains(e.category)))
+                            e.categoryPath,
+                      }.toList();
+                      final r = await _multiPick(
+                        context,
+                        'Subcategories',
+                        paths,
+                        query.subcategories,
+                        icon: (p) => sheet.categories.resolve(p.split(' › ').first).icon,
+                      );
+                      if (r != null) q = q.copyWith(subcategories: r);
                     },
                   ),
                   _chip(
