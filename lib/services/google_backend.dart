@@ -736,7 +736,7 @@ class GoogleBackend implements ExpenseBackend {
 
   /// Bump when the spreadsheet design changes; older sheets are upgraded
   /// automatically the next time an editor opens them.
-  static const int layoutVersion = 9;
+  static const int layoutVersion = 11;
 
   static sheets.Color _rgb(int hex) => sheets.Color(
         red: ((hex >> 16) & 0xFF) / 255,
@@ -995,20 +995,41 @@ class GoogleBackend implements ExpenseBackend {
   List<List<Object>> _monthFrame(String title, SheetMeta meta) {
     List<Object> pad(List<Object> r) =>
         [...r, ...List<Object>.filled(Expense.headers.length - r.length, '')];
-    final symbol = Currencies.symbol(meta.currency).replaceAll('"', '');
     final a = Expense.letterAmount;
     final idc = Expense.letterId;
     const first = Expense.firstDataRow;
     return [
       pad(['$title – Expenses']),
       pad([
-        '="Total "&TEXT(SUM($a$first:$a),"$symbol#,##0")&"   ·   "&COUNTA($idc$first:$idc)'
-            '&" expenses   ·   Use the ▼ buttons on the header row to sort and filter."',
+        '=SUBTOTAL(102,$a$first:$a)&" of "&COUNTA($idc$first:$idc)&" expenses shown   ·   '
+            'Filter with the ▼ buttons on the header row; the total below follows your filter."',
       ]),
-      pad([]),
+      // Total row. SUBTOTAL(109) counts only the rows a filter leaves visible,
+      // so filtering by category or subcategory shows that group's total.
+      pad([
+        for (var i = 0; i < Expense.colAmount - 1; i++) '',
+        'Filtered total',
+        '=SUBTOTAL(109,$a$first:$a)',
+      ]),
       Expense.headers,
     ];
   }
+
+  /// Styling for the total row (row 3): label in the column before
+  /// [amountCol], the figure in [amountCol].
+  List<sheets.Request> _totalRowFormat(int tabId, int amountCol, String currency) => [
+        _format(
+          _range(tabId, 2, 3, amountCol - 1, amountCol + 1),
+          sheets.CellFormat(
+            backgroundColor: _cardFill,
+            textFormat: sheets.TextFormat(bold: true, fontSize: 11, foregroundColor: _navy),
+            numberFormat: sheets.NumberFormat(type: 'CURRENCY', pattern: _moneyPattern(currency)),
+          ),
+          'backgroundColor,textFormat,numberFormat',
+        ),
+        _align(_range(tabId, 2, 3, amountCol - 1, amountCol + 1), 'RIGHT'),
+        _rowHeight(tabId, 2, 30),
+      ];
 
   /// Formatting for a month tab (v2 layout).
   List<sheets.Request> _monthTabFormat(int tabId, SheetMeta meta) {
@@ -1051,6 +1072,7 @@ class GoogleBackend implements ExpenseBackend {
       for (var c = Expense.colId; c < Expense.headers.length; c++) _width(tabId, c, 120, hidden: true),
       _align(_range(tabId, h, null, 0, Expense.columnCount), 'LEFT'),
       _align(_range(tabId, h, null, Expense.colAmount, Expense.colAmount + 1), 'RIGHT'),
+      ..._totalRowFormat(tabId, Expense.colAmount, meta.currency),
       _banding(_range(tabId, h, null, 0, Expense.columnCount)),
       sheets.Request(
         setBasicFilter: sheets.SetBasicFilterRequest(
@@ -1128,7 +1150,11 @@ class GoogleBackend implements ExpenseBackend {
           '="Total "&TEXT(SUM($amt$first:$amt),"$symbol#,##0")&"   ·   Opening balances, income '
               'and borrowed money. The Dashboard compares this with spending for each month."',
         ]),
-        pad([]),
+        pad([
+          for (var i = 0; i < MoneyIn.colAmount - 1; i++) '',
+          'Filtered total',
+          '=SUBTOTAL(109,$amt$first:$amt)',
+        ]),
         MoneyIn.headers,
       ]),
       id,
@@ -1171,6 +1197,7 @@ class GoogleBackend implements ExpenseBackend {
         for (var c = MoneyIn.colId; c < cols; c++) _width(tabId, c, 120, hidden: true),
         _align(_range(tabId, h, null, 0, cols), 'LEFT'),
         _align(_range(tabId, h, null, MoneyIn.colAmount, MoneyIn.colAmount + 1), 'RIGHT'),
+        ..._totalRowFormat(tabId, MoneyIn.colAmount, meta.currency),
         _banding(_range(tabId, h, null, 0, cols)),
         sheets.Request(
           setBasicFilter: sheets.SetBasicFilterRequest(
@@ -1453,7 +1480,7 @@ class GoogleBackend implements ExpenseBackend {
       (12, 'Paid by'), (13, 'Amount'),
       (15, 'Balance'), (16, 'Amount'),
       (18, 'Account'), (19, 'Amount'),
-      (21, 'Category'), (22, 'Subcategory'), (23, 'Amount'),
+      (21, 'Subcategory'), (22, 'Amount'), (23, '% of selection'),
     ]) {
       put(detailHeader, col, text);
     }
@@ -1509,11 +1536,23 @@ class GoogleBackend implements ExpenseBackend {
     put(detailFirst, 18,
         '=IFERROR(QUERY(FILTER({$miAccount,$miAmount},$miDate>=$start,$miDate<=$end,$miAccount<>""),'
         '"select Col1, sum(Col2) group by Col1 order by sum(Col2) desc label sum(Col2) \'\'",0),"")');
-    // Subcategory breakdown for the selected month.
+    // Subcategory breakdown for the selected month and the category picked
+    // in the second selector ("All categories" lists every pair).
+    const allCategories = 'All categories';
+    put(selectorRow, 21, 'Select category ▸');
+    put(selectorRow, 22, allCategories);
+    final catSel = '\$W\$$selectorRow';
+    final subcat = ind(Expense.letterSubcategory);
+    const subEnd = 60; // rows reserved for the list
     put(detailFirst, 21,
-        '=IFERROR(QUERY({${ind(c)},${ind(Expense.letterSubcategory)},${ind(a)}},"select Col1, Col2, '
-        'sum(Col3) where Col3 is not null and Col2 is not null group by Col1, Col2 '
-        'order by sum(Col3) desc label sum(Col3) \'\'",0),"")');
+        '=IFERROR(IF($catSel="$allCategories",'
+        'QUERY({ARRAYFORMULA(${ind(c)}&" › "&$subcat),${ind(a)}},"select Col1, sum(Col2) '
+        'where Col2 is not null group by Col1 order by sum(Col2) desc label sum(Col2) \'\'",0),'
+        'QUERY({${ind(c)},$subcat,${ind(a)}},"select Col2, sum(Col3) where Col3 is not null '
+        'and Col1 = \'"&$catSel&"\' group by Col2 order by sum(Col3) desc label sum(Col3) \'\'",0)),"")');
+    put(detailFirst, 23,
+        '=ARRAYFORMULA(IF(W$detailFirst:W${detailFirst + subEnd - 1}="","",'
+        'W$detailFirst:W${detailFirst + subEnd - 1}/SUM(W$detailFirst:W${detailFirst + subEnd - 1})))');
     put(groupTotal, 8, 'Total');
     put(groupTotal, 9, '=SUM(J$detailFirst:J$groupLast)');
     put(groupTotal, 10, '=SUM(K$detailFirst:K$groupLast)');
@@ -1602,7 +1641,29 @@ class GoogleBackend implements ExpenseBackend {
       _align(_range(tab, totalRow, remainRow, 1, totalCol + 1), 'RIGHT'),
       // Balance block in the month detail.
       _format(_range(tab, dh + 1, detailEnd + 20, 19, 20), sheets.CellFormat(numberFormat: money), 'numberFormat'),
-      _format(_range(tab, dh + 1, detailEnd + 60, 23, 24), sheets.CellFormat(numberFormat: money), 'numberFormat'),
+      _format(_range(tab, dh + 1, detailEnd + 60, 22, 23), sheets.CellFormat(numberFormat: money), 'numberFormat'),
+      _format(_range(tab, dh + 1, detailEnd + 60, 23, 24), sheets.CellFormat(numberFormat: pct), 'numberFormat'),
+      // Category selector for the subcategory table.
+      _format(_range(tab, selectorRow - 1, selectorRow, 21, 22),
+          sheets.CellFormat(textFormat: sheets.TextFormat(bold: true)), 'textFormat'),
+      _format(
+        _range(tab, selectorRow - 1, selectorRow, 22, 23),
+        sheets.CellFormat(
+          backgroundColor: _selectorFill,
+          textFormat: sheets.TextFormat(bold: true, fontSize: 11, foregroundColor: _navy),
+          numberFormat: sheets.NumberFormat(type: 'TEXT', pattern: '@'),
+          borders: sheets.Borders(
+            top: sheets.Border(style: 'SOLID_MEDIUM', color: _navy),
+            bottom: sheets.Border(style: 'SOLID_MEDIUM', color: _navy),
+            left: sheets.Border(style: 'SOLID_MEDIUM', color: _navy),
+            right: sheets.Border(style: 'SOLID_MEDIUM', color: _navy),
+          ),
+        ),
+        'backgroundColor,textFormat,numberFormat,borders',
+      ),
+      _dropdown(_range(tab, selectorRow - 1, selectorRow, 22, 23), [allCategories, ...categories], strict: true),
+      _align(_range(tab, selectorRow - 1, selectorRow, 21, 22), 'RIGHT'),
+      _align(_range(tab, selectorRow - 1, selectorRow, 22, 23), 'CENTER'),
       for (final row in [availableRow, availableRow + 2])
         _format(_range(tab, row - 1, row, 15, 17), totalFormat, 'backgroundColor,textFormat'),
       // Month detail.
@@ -1646,14 +1707,17 @@ class GoogleBackend implements ExpenseBackend {
       _align(_range(tab, h, totalRow, 1, shareCol + 1), 'RIGHT'),
       _align(_range(tab, selectorRow - 1, selectorRow, 0, 1), 'LEFT'),
       _align(_range(tab, selectorRow - 1, selectorRow, 1, 2), 'CENTER'),
-      for (final col in [0, 4, 8, 12, 15, 18, 21, 22]) _align(_range(tab, dh, detailEnd + 20, col, col + 1), 'LEFT'),
-      for (final col in [1, 2, 5, 6, 9, 10, 13, 16, 19, 23])
+      for (final col in [0, 4, 8, 12, 15, 18]) _align(_range(tab, dh, detailEnd + 20, col, col + 1), 'LEFT'),
+      _align(_range(tab, dh, detailEnd + 60, 21, 22), 'LEFT'),
+      for (final col in [22, 23]) _align(_range(tab, dh, detailEnd + 60, col, col + 1), 'RIGHT'),
+      for (final col in [1, 2, 5, 6, 9, 10, 13, 16, 19])
         _align(_range(tab, dh, detailEnd + 20, col, col + 1), 'RIGHT'),
       _format(_range(tab, detailEnd, detailEnd + 20, 13, 14), sheets.CellFormat(numberFormat: money),
           'numberFormat'),
       // Column widths.
       _width(tab, 0, 200),
-      for (var col = 1; col <= lastCol; col++) _width(tab, col, col == totalCol ? 130 : 120),
+      for (var col = 1; col <= lastCol; col++)
+        _width(tab, col, col == 21 ? 230 : (col == 22 ? 190 : (col == totalCol ? 130 : 120))),
     ];
     await _sheets.spreadsheets.batchUpdate(
       sheets.BatchUpdateSpreadsheetRequest(requests: requests),
