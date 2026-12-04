@@ -736,7 +736,7 @@ class GoogleBackend implements ExpenseBackend {
 
   /// Bump when the spreadsheet design changes; older sheets are upgraded
   /// automatically the next time an editor opens them.
-  static const int layoutVersion = 13;
+  static const int layoutVersion = 14;
 
   static sheets.Color _rgb(int hex) => sheets.Color(
         red: ((hex >> 16) & 0xFF) / 255,
@@ -895,7 +895,23 @@ class GoogleBackend implements ExpenseBackend {
   /// Re-applies the design to the whole spreadsheet: converts old month tabs,
   /// formats every month tab, rebuilds All Expenses and the Dashboard.
   /// Returns problems that did not stop the rest from being applied.
-  Future<List<String>> _applyLayout(String id, SheetMeta meta) async {
+  /// Pending design work per spreadsheet. Redesigns delete and recreate
+  /// colour bands, filters and charts by ID, so two running at once would
+  /// each try to delete what the other already removed.
+  final Map<String, Future<void>> _designQueue = {};
+
+  /// Runs [work] after any design work already queued for [id].
+  Future<T> _oneAtATime<T>(String id, Future<T> Function() work) {
+    final previous = _designQueue[id] ?? Future<void>.value();
+    final run = previous.then((_) => work());
+    _designQueue[id] = run.then((_) {}, onError: (_) {});
+    return run;
+  }
+
+  Future<List<String>> _applyLayout(String id, SheetMeta meta) =>
+      _oneAtATime(id, () => _applyLayoutNow(id, meta));
+
+  Future<List<String>> _applyLayoutNow(String id, SheetMeta meta) async {
     final problems = <String>[];
     final ss = await _sheets.spreadsheets.get(
       id,
@@ -923,7 +939,7 @@ class GoogleBackend implements ExpenseBackend {
         problems.add('$title: ${_explain(e)}');
       }
     }
-    problems.addAll(await _writeSummaries(id, meta));
+    problems.addAll(await _writeSummariesNow(id, meta));
     if (meta.layoutVersion < layoutVersion || cleaned) {
       await _writeMeta(id, meta.copyWith(layoutVersion: layoutVersion));
     }
@@ -1095,7 +1111,10 @@ class GoogleBackend implements ExpenseBackend {
   }
 
   /// Rebuilds the All Expenses and Dashboard tabs.
-  Future<List<String>> _writeSummaries(String id, [SheetMeta? meta]) async {
+  Future<List<String>> _writeSummaries(String id, [SheetMeta? meta]) =>
+      _oneAtATime(id, () => _writeSummariesNow(id, meta));
+
+  Future<List<String>> _writeSummariesNow(String id, [SheetMeta? meta]) async {
     meta ??= await _readMeta(id);
     final problems = <String>[];
     await _refreshTabs(id);
